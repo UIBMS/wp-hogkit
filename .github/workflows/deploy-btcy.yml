@@ -13,7 +13,7 @@ permissions:
 
 # Use only the WordPress administrator login; verify installed plugin version.
 
-# Package and source integrity verified.
+# Package and source integrity verified; corrected version validator.
 
 concurrency:
   group: wp-hogkit-btcy-deployment

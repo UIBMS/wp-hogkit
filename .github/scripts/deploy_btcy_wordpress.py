@@ -388,7 +388,7 @@ def main():
         require(bool(names) and all(name.startswith("wp-hogkit/") for name in names), "Unexpected package layout.")
         require(PLUGIN_FILE in names, "The package does not contain the WP HogKit entry point.")
         source = archive.read(PLUGIN_FILE).decode("utf-8", "replace")
-        require(re.search(r"^ \* Version: 0\.0\.9$", source, re.MULTILINE) is not None, "Package version is not 0.0.10.")
+        require(re.search(r"^ \* Version: 0\.0\.10$", source, re.MULTILINE) is not None, "Package version is not 0.0.10.")
     print("Package validation: PASS", flush=True)
 
     cookie_jar = http.cookiejar.CookieJar()
