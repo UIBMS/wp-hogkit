@@ -365,16 +365,19 @@ def main():
     plugins = json_request(opener, authorization, plugins_url)
     require(isinstance(plugins, list), "WordPress returned an unexpected plugin inventory.")
     existing = next((item for item in plugins if item.get("plugin") in {PLUGIN_FILE, PLUGIN_FILE.removesuffix(".php")}), None)
-    require(existing is not None, "WP HogKit was not found in the existing WordPress plugin inventory.")
     if existing is not None:
         require("hogkit" in str(existing.get("name", "")).lower(), "A different plugin occupies the WP HogKit path.")
         if version_tuple(existing.get("version")) > version_tuple(EXPECTED_VERSION):
             raise DeployFailure("A newer WP HogKit version is already installed; no downgrade was attempted.")
-    initial_status = existing.get("status")
-    if existing.get("version") == EXPECTED_VERSION:
-        print("WP HogKit 0.0.8 is already installed. No overwrite needed.", flush=True)
-        return
-    print("Plugin inventory: PASS", flush=True)
+        initial_status = existing.get("status")
+        if existing.get("version") == EXPECTED_VERSION:
+            print("WP HogKit 0.0.8 is already installed. No overwrite needed.", flush=True)
+            return
+        print("Plugin inventory: existing WP HogKit will be updated.", flush=True)
+    else:
+        require(not any("hogkit" in str(item.get("name", "")).lower() or "hogkit" in str(item.get("plugin", "")).lower() for item in plugins), "HogKit exists under a different plugin path; refusing a duplicate installation.")
+        initial_status = "inactive"
+        print("Plugin inventory: WP HogKit is absent; installing the ZIP without activation.", flush=True)
 
     require(
         bool(admin_password),
