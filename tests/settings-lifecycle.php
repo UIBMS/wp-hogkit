@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 require_once dirname( __DIR__ ) . '/src/Bootstrap/Autoloader.php';
 \WPHogKit\Bootstrap\Autoloader::register();
-define( 'WPHOGKIT_VERSION', '0.0.4' );
+define( 'WPHOGKIT_VERSION', '0.0.5' );
 
 use WPHogKit\Admin\DashboardConfig;
 use WPHogKit\Admin\Navigation;
@@ -156,6 +156,7 @@ $allowed[] = Identifiers::VIEW_DIAGNOSTICS;
 check( 'diagnostics' === Navigation::resolve( 'diagnostics' ) && 'overview' === Navigation::resolve( 'settings' ), 'Independent diagnostics grant' );
 $allowed[] = Identifiers::MANAGE_SETTINGS;
 $config = DashboardConfig::build( $settings, 'settings' );
+check( in_array( 'analytics', Navigation::views(), true ), 'Manager receives analytics navigation' );
 check( 3000000 === $config['storage']['cache_bytes'] && isset( $config['links']['settings'] ), 'Authorized settings shows saved limit' );
 check( ! isset( DashboardConfig::build( $settings, 'overview' )['storage'] ), 'Even manager receives storage only on settings screen' );
 check( ! Preferences::save_appearance( 12, 'invalid' ) && Preferences::save_appearance( 12, 'light' ) && 'light' === Preferences::appearance( 12 ), 'Preference validation and persistence' );

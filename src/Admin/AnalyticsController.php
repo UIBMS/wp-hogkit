@@ -1,0 +1,59 @@
+<?php
+/**
+ * Authenticated on-demand analytics query endpoint.
+ *
+ * @package WPHogKit
+ */
+declare(strict_types=1);
+
+namespace WPHogKit\Admin;
+
+use WPHogKit\Analytics\AnalyticsService;
+use WPHogKit\Core\Connection\Connection;
+use WPHogKit\Core\Security\PermissionPolicy;
+use WPHogKit\Core\Storage\ModuleSettings;
+use WPHogKit\Core\Storage\Settings;
+
+final class AnalyticsController {
+	public const ACTION = 'wphogkit_analytics';
+
+	public function register(): void {
+		add_action( 'wp_ajax_' . self::ACTION, array( $this, 'handle' ) );
+	}
+
+	public function handle(): void {
+		if ( ! PermissionPolicy::can_manage_settings() ) {
+			wp_send_json_error( array( 'code' => 'forbidden' ), 403 );
+		}
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) && is_string( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+		if ( 'POST' !== $method || ! check_ajax_referer( self::ACTION, '_ajax_nonce', false ) ) {
+			wp_send_json_error( array( 'code' => 'invalid_request' ), 403 );
+		}
+		if ( ! Settings::is_ready() ) {
+			wp_send_json_error( array( 'code' => 'settings_unavailable' ), 503 );
+		}
+		try {
+			if ( ! isset( ModuleSettings::read()['web-analytics'] ) ) {
+				wp_send_json_error( array( 'code' => 'module_disabled' ), 409 );
+			}
+		} catch ( \Throwable $error ) {
+			wp_send_json_error( array( 'code' => 'settings_unavailable' ), 503 );
+		}
+		$days = isset( $_POST['days'] ) && is_string( $_POST['days'] ) ? sanitize_text_field( wp_unslash( $_POST['days'] ) ) : '';
+		if ( ! in_array( $days, array( '7', '30', '90' ), true ) ) {
+			wp_send_json_error( array( 'code' => 'invalid_range' ), 400 );
+		}
+		$result = ( new AnalyticsService( new Connection() ) )->report( (int) $days, Settings::read()->cache_bytes );
+		if ( ! $result['ok'] ) {
+			$status = match ( $result['code'] ) {
+				'forbidden' => 403,
+				'unauthorized' => 401,
+				'throttled' => 429,
+				'not_connected' => 409,
+				default => 502,
+			};
+			wp_send_json_error( array( 'code' => $result['code'] ), $status );
+		}
+		wp_send_json_success( $result['data'] );
+	}
+}

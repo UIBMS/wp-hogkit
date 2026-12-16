@@ -58,14 +58,23 @@ $catalog = Catalog::registry();
 check( 21 === count( $catalog->all() ) && 6 === count( Catalog::groups() ), 'Full catalog' );
 $planned = new ModuleManager( $catalog );
 $planned->boot_admin();
+$implemented = 0;
 foreach ( $planned->products() as $product ) {
-	check( 'planned' === $product['implementation'] && 'disabled' === $product['intent'] && 'off' === $product['collection'] && 'unknown' === $product['remote'] && 'unconfigured' === $product['reporting'] && 'inactive' === $product['adminRuntime'], 'Planned products must remain inert' );
+	if ( 'web-analytics' === $product['id'] ) {
+		++$implemented;
+		check( 'installed' === $product['implementation'] && 'disabled' === $product['intent'] && 'incomplete' === $product['configuration'] && 'off' === $product['collection'] && 'unknown' === $product['remote'] && 'unconfigured' === $product['reporting'] && 'inactive' === $product['adminRuntime'], 'Installed Web Analytics remains off by default' );
+	} else {
+		check( 'planned' === $product['implementation'] && 'disabled' === $product['intent'] && 'off' === $product['collection'] && 'unknown' === $product['remote'] && 'unconfigured' === $product['reporting'] && 'inactive' === $product['adminRuntime'], 'Planned products must remain inert' );
+	}
 	check( isset( Catalog::groups()[ $product['group'] ] ), 'Known group' );
 }
-check( array() === $planned->workspaces() && 0 === $planned->enabled_count(), 'No planned workspaces or enabled modules' );
-rejects( fn() => $planned->plan_transition( 'web-analytics', true ), 'module_not_installed' );
+check( 1 === $implemented && array() === $planned->workspaces() && 0 === $planned->enabled_count(), 'Implemented module remains disabled until selected' );
+check( array( 'web-analytics' => true ) === $planned->plan_transition( 'web-analytics', true ), 'Installed module has an explicit local enable transition' );
+$enabled_unconfigured = new ModuleManager( $catalog, array( 'web-analytics' => true ) );
+$enabled_unconfigured->boot_admin();
+$analytics_status = array_column( $enabled_unconfigured->products(), null, 'id' )['web-analytics'];
+check( 'blocked' === $analytics_status['adminRuntime'] && 'configuration_incomplete' === $analytics_status['reason'] && array() === $enabled_unconfigured->workspaces(), 'Unconfigured module does not publish its workspace' );
 rejects( fn() => $planned->plan_transition( 'unknown', true ), 'module_not_installed' );
-rejects( fn() => new ModuleManager( $catalog, array( 'web-analytics' => true ) ), 'invalid_module_intent' );
 
 $a = descriptor( 'alpha' );
 $b = descriptor( 'beta', array( 'alpha' ) );

@@ -75,6 +75,20 @@ final class Connection {
 		return $this->transport->probe( $opened['profile'] );
 	}
 
+	/** Execute bundled analytics queries without returning credentials to callers. */
+	public function query( string $hogql ): QueryResponse {
+		$record = get_option( Identifiers::CONNECTION_OPTION, null );
+		if ( null === $record ) {
+			return QueryResponse::failure( 'not_connected' );
+		}
+		try {
+			$opened = Vault::open( $record );
+		} catch ( \Throwable $error ) {
+			return QueryResponse::failure( 'connection_locked' );
+		}
+		return $this->transport->query( $opened['profile'], $hogql );
+	}
+
 	public function disconnect(): Result {
 		$record = get_option( Identifiers::CONNECTION_OPTION, null );
 		if ( null === $record ) {

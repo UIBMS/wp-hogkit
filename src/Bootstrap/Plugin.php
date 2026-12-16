@@ -11,18 +11,25 @@ namespace WPHogKit\Bootstrap;
 
 use WPHogKit\Admin\AdminPage;
 use WPHogKit\Admin\AppearanceController;
+use WPHogKit\Admin\AnalyticsController;
 use WPHogKit\Admin\ConnectionController;
+use WPHogKit\Admin\ModuleController;
 
 final class Plugin {
 	private static bool $booted = false;
 
 	public static function boot(): void {
-		if ( self::$booted || ! is_admin() || is_multisite() || wp_doing_ajax() ) {
+		if ( ! is_admin() || is_multisite() ) {
+			return;
+		}
+		( new AnalyticsController() )->register();
+		if ( wp_doing_ajax() || self::$booted ) {
 			return;
 		}
 		self::$booted = true;
 		( new AdminPage() )->register();
 		( new AppearanceController() )->register();
 		( new ConnectionController() )->register();
+		( new ModuleController() )->register();
 	}
 }

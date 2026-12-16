@@ -9,6 +9,7 @@
 	const { useState } = wp.element;
 	const views = {
 		overview: __('Overview', 'wp-hogkit'),
+		analytics: __('Analytics', 'wp-hogkit'),
 		products: __('Products', 'wp-hogkit'),
 		settings: __('Settings', 'wp-hogkit'),
 		diagnostics: __('Diagnostics', 'wp-hogkit')
@@ -83,7 +84,7 @@
 		return { ...state, vaultAvailable: value.vaultAvailable, canRemove: value.canRemove, canReplace: value.canReplace };
 	}
 	function normalizeConfig(raw) {
-		if (!isRecord(raw) || raw.contract !== 1 || !isText(raw.version) || !isRecord(raw.links)) return null;
+		if (!isRecord(raw) || raw.contract !== 1 || !isText(raw.version) || !isRecord(raw.links) || typeof raw.moduleSettingsAvailable !== 'boolean') return null;
 		const links = Object.create(null);
 		for (const key of Object.keys(views)) {
 			if (Object.hasOwn(raw.links, key)) {
@@ -110,7 +111,18 @@
 			if (url) connectionAction = { url, nonce: raw.connectionAction.nonce, secure: raw.connectionAction.secure && new URL(url).protocol === 'https:' };
 		}
 		const connectionNotice = current === 'settings' && typeof raw.connectionNotice === 'string' && Object.hasOwn(noticeLabels, raw.connectionNotice) ? raw.connectionNotice : null;
-		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage, connection: normalizeConnection(raw, current), connectionAction, connectionNotice };
+		let moduleAction = null;
+		if (current === 'products' && isRecord(raw.moduleAction) && isText(raw.moduleAction.nonce)) {
+			const url = localUrl(raw.moduleAction.url);
+			if (url) moduleAction = { url, nonce: raw.moduleAction.nonce };
+		}
+		let analytics = null;
+		if (current === 'analytics' && isRecord(raw.analytics) && typeof raw.analytics.enabled === 'boolean' &&
+			typeof raw.analytics.moduleSettingsAvailable === 'boolean' && ['saved', 'unconfigured', 'locked'].includes(raw.analytics.connectionState) && isText(raw.analytics.nonce)) {
+			const url = localUrl(raw.analytics.action);
+			if (url) analytics = { enabled: raw.analytics.enabled, moduleSettingsAvailable: raw.analytics.moduleSettingsAvailable, connectionState: raw.analytics.connectionState, action: url, nonce: raw.analytics.nonce };
+		}
+		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage, connection: normalizeConnection(raw, current), connectionAction, connectionNotice, moduleAction, analytics, moduleSettingsAvailable: raw.moduleSettingsAvailable };
 	}
 	let config;
 	try {
@@ -126,6 +138,7 @@
 	const enabledCount = config.catalog?.count ?? null;
 	const current = config.current;
 	const productLabel = (product) => {
+		if (product.id === 'web-analytics' && !config.moduleSettingsAvailable) return __('Unavailable', 'wp-hogkit');
 		if (product.implementation === 'planned') return __('Planned', 'wp-hogkit');
 		if (product.implementation !== 'installed') return __('Unavailable', 'wp-hogkit');
 		if (product.intent !== 'enabled') return __('Disabled', 'wp-hogkit');
@@ -150,11 +163,21 @@
 	function catalog() {
 		return h('div', null,
 			pageTitle(views.products, __('Browse PostHog integrations and their local availability.', 'wp-hogkit')),
+			!config.moduleSettingsAvailable ? h('p', { className: 'hk-feedback', role: 'alert' }, __('Product settings could not be read. No activation controls are available.', 'wp-hogkit')) : null,
 			groups.length === 0 ? h('p', null, __('Product catalog unavailable.', 'wp-hogkit')) : h('div', { className: 'hk-catalog' }, groups.map(group => h('section', { className: 'hk-product-group', key: group.id },
 				h('h2', null, group.label),
 				group.products.map(product => h('div', { className: 'hk-product-row', key: product.id },
 					h('div', null, h('h3', null, product.name), h('p', null, product.description)),
-					h('span', { className: 'hk-status' }, productLabel(product))
+					h('div', { className: 'hk-product-actions' },
+						h('span', { className: 'hk-status' }, productLabel(product)),
+						config.moduleAction && product.id === 'web-analytics' && product.implementation === 'installed' ? h('form', { method: 'post', action: config.moduleAction.url },
+							h('input', { type: 'hidden', name: 'action', value: 'wphogkit_module' }),
+							h('input', { type: 'hidden', name: '_wpnonce', value: config.moduleAction.nonce }),
+							h('input', { type: 'hidden', name: 'module_id', value: 'web-analytics' }),
+							h('input', { type: 'hidden', name: 'operation', value: product.intent === 'enabled' ? 'disable' : 'enable' }),
+							h('button', { type: 'submit', className: 'hk-button' }, product.intent === 'enabled' ? __('Disable', 'wp-hogkit') : __('Enable', 'wp-hogkit'))
+						) : null
+					)
 				))
 			)))
 		);
@@ -170,6 +193,7 @@
 				section(__('Core status', 'wp-hogkit'), h('div', null,
 					status(__('Foundation', 'wp-hogkit'), __('Installed', 'wp-hogkit')),
 					status(__('PostHog connection', 'wp-hogkit'), connectionLabel()),
+					status(__('Web Analytics', 'wp-hogkit'), !config.moduleSettingsAvailable ? __('Unavailable', 'wp-hogkit') : groups.flatMap(group => group.products).find(product => product.id === 'web-analytics')?.intent === 'enabled' ? __('Enabled', 'wp-hogkit') : __('Disabled', 'wp-hogkit')),
 					status(__('Enabled products', 'wp-hogkit'), enabledCount === null ? __('Unavailable', 'wp-hogkit') : String(enabledCount)),
 					status(__('Visitor tracking', 'wp-hogkit'), __('Inactive', 'wp-hogkit'))
 				))
@@ -219,7 +243,7 @@
 					h('input', { id: 'hk-project-id', name: 'project_id', type: 'text', defaultValue: c.projectId || '', inputMode: 'numeric', pattern: '[1-9][0-9]{0,15}', maxLength: 16, required: true }),
 					h('label', { htmlFor: 'hk-api-key' }, c.state === 'saved' ? __('New server API key', 'wp-hogkit') : __('Server API key', 'wp-hogkit')),
 					h('input', { id: 'hk-api-key', name: 'api_key', type: 'password', autoComplete: 'new-password', minLength: 16, maxLength: 512, required: true, 'aria-describedby': 'hk-api-key-help' }),
-					h('p', { id: 'hk-api-key-help' }, __('Use a personal or service-account API key limited to this project with project:read. Not a public capture token. HogKit sends one read-only HTTPS request when you verify.', 'wp-hogkit')),
+					h('p', { id: 'hk-api-key-help' }, __('Use a personal or service-account API key limited to this project with project:read. Web Analytics also requires query:read. Not a public capture token. HogKit sends a read-only HTTPS request when you verify.', 'wp-hogkit')),
 					h('button', { type: 'submit', className: 'hk-button hk-primary', disabled: !enabled }, c.state === 'saved' ? __('Verify & replace connection', 'wp-hogkit') : __('Verify & save connection', 'wp-hogkit'))
 				)
 			),
@@ -273,10 +297,105 @@
 			))
 		);
 	}
+	const analyticsErrors = {
+		forbidden: __('PostHog denied the query. Add the query:read scope to this project API key.', 'wp-hogkit'),
+		unauthorized: __('PostHog rejected the saved API key. Replace it in Settings.', 'wp-hogkit'),
+		throttled: __('PostHog rate limited the query. Wait briefly, then try again.', 'wp-hogkit'),
+		not_connected: __('Connect a PostHog project in Settings before loading analytics.', 'wp-hogkit'),
+		connection_locked: __('The encrypted connection is unavailable. Review the vault key and reconnect.', 'wp-hogkit'),
+		module_disabled: __('Enable Web Analytics from Products to load reports.', 'wp-hogkit'),
+		settings_unavailable: __('WP HogKit settings are unavailable. Reload the page or review Diagnostics.', 'wp-hogkit'),
+		invalid_range: __('Choose one of the available reporting periods.', 'wp-hogkit'),
+		network: __('The request could not reach PostHog. Check server HTTPS access and try again.', 'wp-hogkit'),
+		default: __('The analytics report could not be loaded. Check the connection and try again.', 'wp-hogkit')
+	};
+	function formatDuration(value) {
+		const seconds = Math.max(0, Math.round(Number(value) || 0));
+		if (seconds < 60) return seconds + 's';
+		return Math.floor(seconds / 60) + 'm ' + (seconds % 60) + 's';
+	}
+	function AnalyticsPage() {
+		const analytics = config.analytics;
+		const [days, setDays] = useState('30');
+		const [report, setReport] = useState(null);
+		const [error, setError] = useState('');
+		const [loading, setLoading] = useState(false);
+		const loadReport = () => {
+			if (!analytics || !analytics.enabled || analytics.connectionState !== 'saved' || loading) return;
+			setLoading(true);
+			setError('');
+			const body = new URLSearchParams({ action: 'wphogkit_analytics', _ajax_nonce: analytics.nonce, days });
+			window.fetch(analytics.action, {
+				method: 'POST', credentials: 'same-origin',
+				headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString()
+			}).then(response => response.json().then(payload => ({ response, payload }))).then(({ response, payload }) => {
+				if (!response.ok || !payload || payload.success !== true || !isRecord(payload.data) || !isRecord(payload.data.metrics) || !Array.isArray(payload.data.series)) {
+					const code = payload && isRecord(payload.data) && typeof payload.data.code === 'string' ? payload.data.code : 'default';
+					throw new Error(Object.hasOwn(analyticsErrors, code) ? analyticsErrors[code] : analyticsErrors.default);
+				}
+				setReport(payload.data);
+			}).catch(reason => {
+				setError(reason instanceof Error && isText(reason.message) ? reason.message : analyticsErrors.default);
+			}).finally(() => setLoading(false));
+		};
+		if (!analytics) return h('div', null, pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')), h('p', { role: 'status' }, __('Analytics configuration unavailable.', 'wp-hogkit')));
+		if (!analytics.moduleSettingsAvailable) return h('div', null, pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')), h('p', { className: 'hk-feedback', role: 'alert' }, __('Product settings could not be read. No report was requested.', 'wp-hogkit')));
+		if (!analytics.enabled) return h('div', null,
+			pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')),
+			section(__('Web Analytics is disabled', 'wp-hogkit'), h('div', { className: 'hk-stack' },
+				h('p', null, __('Enable the Web Analytics product in Products to load reports.', 'wp-hogkit')),
+				h('a', { className: 'hk-button hk-primary', href: config.links.products }, __('Open Products', 'wp-hogkit'))
+			))
+		);
+		if (analytics.connectionState !== 'saved') return h('div', null,
+			pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')),
+			section(__('PostHog connection required', 'wp-hogkit'), h('div', { className: 'hk-stack' },
+				h('p', null, analytics.connectionState === 'locked' ? __('The saved connection is unavailable. Review the vault configuration, then reconnect.', 'wp-hogkit') : __('Connect and verify a PostHog project in Settings before loading reports.', 'wp-hogkit')),
+				h('a', { className: 'hk-button hk-primary', href: config.links.settings || config.links.products }, config.links.settings ? __('Open Settings', 'wp-hogkit') : __('Open Products', 'wp-hogkit'))
+			))
+		);
+		const metrics = report?.metrics;
+		const maxViews = report?.series?.reduce((max, point) => Math.max(max, Number(point.pageviews) || 0), 0) || 0;
+		const metricCards = metrics ? [
+			[__('Visitors', 'wp-hogkit'), Number(metrics.visitors).toLocaleString()],
+			[__('Pageviews', 'wp-hogkit'), Number(metrics.pageviews).toLocaleString()],
+			[__('Sessions', 'wp-hogkit'), Number(metrics.sessions).toLocaleString()],
+			[__('Average session duration', 'wp-hogkit'), formatDuration(metrics.averageSessionDuration)],
+			[__('Bounce rate', 'wp-hogkit'), (Number(metrics.bounceRate) * 100).toFixed(1) + '%']
+		] : [];
+		return h('div', null,
+			pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')),
+			section(__('Traffic overview', 'wp-hogkit'), h('div', { className: 'hk-stack' },
+				h('div', { className: 'hk-analytics-toolbar' },
+					h('label', { htmlFor: 'hk-analytics-range' }, __('Reporting period', 'wp-hogkit')),
+				h('select', { id: 'hk-analytics-range', value: days, onChange: event => { setDays(event.target.value); setReport(null); setError(''); } },
+						h('option', { value: '7' }, __('Last 7 days', 'wp-hogkit')),
+						h('option', { value: '30' }, __('Last 30 days', 'wp-hogkit')),
+						h('option', { value: '90' }, __('Last 90 days', 'wp-hogkit'))
+					),
+					h('button', { type: 'button', className: 'hk-button hk-primary', disabled: loading, onClick: loadReport }, loading ? __('Loading…', 'wp-hogkit') : __('Load report', 'wp-hogkit'))
+				),
+				error ? h('p', { className: 'hk-feedback', role: 'alert' }, error) : null,
+				report ? h('p', { className: 'hk-muted', role: 'status' }, (report.cached ? __('Cached report', 'wp-hogkit') : __('Updated', 'wp-hogkit')) + ': ' + report.generatedAtUtc + ' UTC') : h('p', { className: 'hk-muted', role: 'status' }, __('Reports are requested only when you select Load report.', 'wp-hogkit')),
+				metrics ? h('div', { className: 'hk-metric-grid' }, metricCards.map(([label, value]) => h('div', { className: 'hk-metric-card', key: label }, h('span', { className: 'hk-muted' }, label), h('strong', null, value)))) : null
+			)),
+			report ? section(__('Pageviews by day', 'wp-hogkit'), h('div', { className: 'hk-chart', role: 'img', 'aria-label': __('Daily pageviews for the selected period', 'wp-hogkit') },
+				report.series.map((point, index) => {
+					const height = maxViews > 0 ? Math.max(2, (Number(point.pageviews) / maxViews) * 100) : 2;
+					const tickEvery = Math.max(1, Math.ceil(report.series.length / 10));
+					const label = index % tickEvery === 0 || index === report.series.length - 1 ? point.date.slice(5) : '';
+					return h('div', { className: 'hk-chart-column', key: point.date, title: point.date + ': ' + Number(point.pageviews).toLocaleString() + ' pageviews' },
+						h('div', { className: 'hk-chart-bar', style: { height: height + '%' } }),
+						h('span', { className: 'hk-chart-label' }, label)
+					);
+				})
+			)) : null
+		);
+	}
 	function App() {
 		const saved = themeValues.includes(config.appearance) ? config.appearance : 'auto';
 		const [appearance, setAppearance] = useState(saved);
-		const render = { overview, products: catalog, settings, diagnostics };
+		const render = { overview, analytics: AnalyticsPage, products: catalog, settings, diagnostics };
 		return h('div', { className: 'hk-app', 'data-theme': appearance },
 			h('header', { className: 'hk-header' },
 				h('div', { className: 'hk-header-main' },
@@ -301,7 +420,7 @@
 					Object.keys(views).filter(key => Object.hasOwn(config.links, key)).map(key => h('a', { key, href: config.links[key], 'aria-current': current === key ? 'page' : undefined }, views[key]))
 				)
 			),
-			h('main', { className: 'hk-content' }, render[current]())
+			h('main', { className: 'hk-content' }, current === 'analytics' ? h(AnalyticsPage) : render[current]())
 		);
 	}
 	wp.element.createRoot(mount).render(h(App));

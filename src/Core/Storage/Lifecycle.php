@@ -51,7 +51,7 @@ final class Lifecycle {
 			add_option( Identifiers::SETTINGS_OPTION, Settings::defaults(), '', false );
 			$data = get_option( Identifiers::SETTINGS_OPTION, null );
 		}
-		// Foundation settings retain the same shape in v1, v2 and v3:
+		// Foundation settings retain the same shape in v1, v2, v3 and later:
 		// do not rewrite existing settings, user preferences or unknown data.
 		Settings::validate( $data );
 		if ( null === $schema ) {

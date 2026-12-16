@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once dirname( __DIR__ ) . '/src/Bootstrap/Autoloader.php';
 \WPHogKit\Bootstrap\Autoloader::register();
-define( 'WPHOGKIT_VERSION', '0.0.4' );
+define( 'WPHOGKIT_VERSION', '0.0.5' );
 
 use WPHogKit\Core\Connection\Connection;
 use WPHogKit\Core\Connection\Profile;

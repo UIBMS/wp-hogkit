@@ -1,6 +1,6 @@
 <?php
 /**
- * Metadata only; a planned product never has an implementation factory.
+ * Validated metadata for planned products and installed module contracts.
  *
  * @package WPHogKit
  */

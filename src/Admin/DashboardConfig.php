@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace WPHogKit\Admin;
 
 use WPHogKit\Core\Connection\Connection;
+use WPHogKit\Core\Storage\ModuleSettings;
 use WPHogKit\Core\Module\Catalog;
 use WPHogKit\Core\Module\ModuleManager;
 use WPHogKit\Core\Security\PermissionPolicy;
@@ -23,8 +24,18 @@ final class DashboardConfig {
 		if ( ! PermissionPolicy::can_view_dashboard() ) {
 			throw new \RuntimeException( 'dashboard_not_authorized' );
 		}
-		$view    = Navigation::resolve( $requested_view );
-		$manager = new ModuleManager( Catalog::registry(), $settings->module_intent() );
+		$view       = Navigation::resolve( $requested_view );
+		$connection = new Connection();
+		try {
+			$intent                  = ModuleSettings::read();
+			$module_settings_available = true;
+		} catch ( \Throwable $error ) {
+			$intent                    = array();
+			$module_settings_available = false;
+		}
+		$connection_state = $connection->summary()['state'] ?? 'unconfigured';
+		$connected        = 'saved' === $connection_state;
+		$manager    = new ModuleManager( Catalog::registry(), $intent, $connected ? array( 'web-analytics' ) : array() );
 		$manager->boot_admin();
 		$config = array(
 			'contract'      => 1,
@@ -35,6 +46,7 @@ final class DashboardConfig {
 			'productGroups' => Catalog::groups(),
 			'products'      => $manager->products(),
 			'enabledCount'  => $manager->enabled_count(),
+			'moduleSettingsAvailable' => $module_settings_available,
 		);
 		if ( PermissionPolicy::can_edit_appearance() ) {
 			$config['appearanceAction'] = array(
@@ -42,9 +54,24 @@ final class DashboardConfig {
 				'nonce' => wp_create_nonce( AppearanceController::ACTION ),
 			);
 		}
+		if ( 'products' === $view && PermissionPolicy::can_manage_settings() && $module_settings_available ) {
+			$config['moduleAction'] = array(
+				'url'   => admin_url( 'admin-post.php' ),
+				'nonce' => wp_create_nonce( ModuleController::ACTION ),
+			);
+		}
+		if ( 'analytics' === $view && PermissionPolicy::can_manage_settings() ) {
+			$config['analytics'] = array(
+				'enabled'                => isset( $intent['web-analytics'] ),
+				'moduleSettingsAvailable' => $module_settings_available,
+				'connectionState'        => $connection_state,
+				'action'                 => admin_url( 'admin-ajax.php' ),
+				'nonce'                  => wp_create_nonce( AnalyticsController::ACTION ),
+			);
+		}
 		if ( 'settings' === $view && PermissionPolicy::can_manage_settings() ) {
 			$config['storage']          = $settings->storage();
-			$config['connection']       = ( new Connection() )->summary( true );
+			$config['connection']       = $connection->summary( true );
 			$config['connectionAction'] = array(
 				'url'    => admin_url( 'admin-post.php' ),
 				'nonce'  => wp_create_nonce( ConnectionController::ACTION ),
@@ -52,7 +79,7 @@ final class DashboardConfig {
 			);
 			$config['connectionNotice'] = ConnectionController::notice();
 		} elseif ( ( 'overview' === $view && PermissionPolicy::can_manage_settings() ) || ( 'diagnostics' === $view && PermissionPolicy::can_view_diagnostics() ) ) {
-			$config['connection'] = ( new Connection() )->summary();
+			$config['connection'] = $connection->summary();
 		}
 		return $config;
 	}

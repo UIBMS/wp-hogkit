@@ -68,6 +68,22 @@
 #wphogkit-root .hk-fieldset:disabled { opacity:.65; }
 #wphogkit-root .hk-connection-actions { display:flex; flex-wrap:wrap; gap:8px; }
 #wphogkit-root .hk-feedback { padding:9px 10px; background:var(--hk-tint); color:var(--hk-text); border:1px solid var(--hk-border); border-radius:5px; }
+#wphogkit-root .hk-product-actions { display:flex; align-items:center; justify-content:flex-end; gap:10px; flex-wrap:wrap; }
+#wphogkit-root .hk-analytics-toolbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+#wphogkit-root .hk-analytics-toolbar label { color:var(--hk-text); font-weight:600; }
+#wphogkit-root .hk-analytics-toolbar select { min-height:36px; border:1px solid var(--hk-control-border); border-radius:5px; padding:4px 30px 4px 9px; background:var(--hk-surface); color:var(--hk-text); }
+#wphogkit-root .hk-metric-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+#wphogkit-root .hk-metric-card { display:flex; flex-direction:column; gap:7px; min-height:82px; padding:12px; background:var(--hk-alt); border:1px solid var(--hk-border); border-radius:7px; }
+#wphogkit-root .hk-metric-card strong { color:var(--hk-text); font-size:21px; font-variant-numeric:tabular-nums; }
+#wphogkit-root .hk-chart { display:flex; align-items:flex-end; gap:3px; width:100%; min-height:180px; padding:12px 4px 24px; overflow-x:auto; }
+#wphogkit-root .hk-chart-column { position:relative; flex:1 0 5px; min-width:5px; height:140px; display:flex; align-items:flex-end; }
+#wphogkit-root .hk-chart-bar { width:100%; min-height:2px; background:var(--hk-accent); border-radius:3px 3px 0 0; opacity:.82; }
+#wphogkit-root .hk-chart-column:hover .hk-chart-bar { opacity:1; }
+#wphogkit-root .hk-chart-label { position:absolute; top:144px; left:50%; transform:translateX(-50%); color:var(--hk-muted); font-size:9px; white-space:nowrap; }
 @media (max-width:782px) {
 	#wphogkit-root .hk-fieldset :is(input,select) { min-height:44px; }
+	#wphogkit-root .hk-analytics-toolbar select { min-height:44px; }
+	#wphogkit-root .hk-chart { min-height:160px; }
+	#wphogkit-root .hk-chart-column { height:120px; }
+	#wphogkit-root .hk-chart-label { top:124px; }
 }
