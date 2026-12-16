@@ -84,6 +84,30 @@ class UploadFormParser(HTMLParser):
             self.current = None
 
 
+class WordPressLoginFormParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.fields = None
+        self.action = ""
+        self._active = False
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "form" and values.get("id") == "loginform":
+            self._active = True
+            self.action = values.get("action", "")
+            self.fields = {}
+        elif self._active and tag == "input":
+            name = values.get("name")
+            field_type = (values.get("type") or "text").lower()
+            if name and field_type in {"hidden", "submit"}:
+                self.fields[name] = values.get("value", "")
+
+    def handle_endtag(self, tag):
+        if tag == "form" and self._active:
+            self._active = False
+
+
 class OverwriteLinkParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -170,10 +194,47 @@ def version_tuple(value):
         return (0,)
 
 
+
+def establish_admin_session(opener, authorization, base, username, password, cookie_jar):
+    login_url = urllib.parse.urljoin(base, "wp-login.php")
+    status, page_url, _, page = perform(opener, authorization, login_url)
+    require(status == 200, f"WordPress login page returned HTTP {status}.")
+    page_text = page.decode("utf-8", "replace")
+    login_form = WordPressLoginFormParser()
+    login_form.feed(page_text)
+    require(login_form.fields is not None, "WordPress did not provide its standard login form.")
+    fields = dict(login_form.fields)
+    fields["log"] = username
+    fields["pwd"] = password
+    fields.setdefault("wp-submit", "Log In")
+    fields.setdefault("redirect_to", urllib.parse.urljoin(base, "wp-admin/"))
+    fields.setdefault("testcookie", "1")
+    body = urllib.parse.urlencode(fields).encode("utf-8")
+    action_url = urllib.parse.urljoin(page_url, login_form.action or "wp-login.php")
+    status, result_url, _, _ = perform(
+        opener,
+        authorization,
+        action_url,
+        method="POST",
+        body=body,
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Referer": page_url,
+        },
+    )
+    require(status == 200, f"WordPress login returned HTTP {status}.")
+    require("wp-login.php" not in result_url, "WordPress rejected the configured admin login.")
+    require(
+        any(cookie.name.startswith("wordpress_logged_in_") for cookie in cookie_jar),
+        "WordPress did not establish an admin session.",
+    )
+    print("WordPress admin session: PASS", flush=True)
+
 def main():
     site = os.environ.get("WP_SITE_URL", "").strip().rstrip("/")
     username = os.environ.get("WP_USERNAME", "")
     app_password = os.environ.get("WP_APPLICATION_PASSWORD", "")
+    admin_password = os.environ.get("WP_ADMIN_PASSWORD", "")
     zip_path = Path(os.environ.get("HOGKIT_ZIP", ""))
 
     require(bool(site and username and app_password), "Required GitHub Actions credentials are missing.")
@@ -190,9 +251,10 @@ def main():
     require(zip_path.is_file(), "The WP HogKit package was not built.")
     allowed_hosts = {"btcy.eu", "www.btcy.eu"}
     authorization = "Basic " + base64.b64encode(f"{username}:{app_password}".encode("utf-8")).decode("ascii")
+    cookie_jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(
         SameSiteRedirect(allowed_hosts, authorization),
-        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+        urllib.request.HTTPCookieProcessor(cookie_jar),
         urllib.request.HTTPSHandler(context=ssl.create_default_context()),
     )
     base = site + "/"
@@ -223,6 +285,12 @@ def main():
         if version_tuple(existing.get("version")) > version_tuple(EXPECTED_VERSION):
             raise DeployFailure("A newer WP HogKit version is already installed; no downgrade was attempted.")
     print("Plugin inventory: PASS", flush=True)
+
+    require(
+        bool(admin_password),
+        "Add the ordinary WordPress login as the WP_ADMIN_PASSWORD secret in the development environment; application passwords authorize REST requests only.",
+    )
+    establish_admin_session(opener, authorization, base, username, admin_password, cookie_jar)
 
     upload_page_url = urllib.parse.urljoin(base, "wp-admin/plugin-install.php?tab=upload")
     status, final_url, content_type, page = perform(opener, authorization, upload_page_url)
