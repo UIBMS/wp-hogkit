@@ -11,6 +11,7 @@ namespace WPHogKit\Core\Connection;
 enum Result: string {
 	case Verified          = 'verified';
 	case Saved             = 'saved';
+	case SavedTrackingUnavailable = 'saved-tracking-unavailable';
 	case Removed           = 'removed';
 	case Missing           = 'missing';
 	case Invalid           = 'invalid';
@@ -25,4 +26,5 @@ enum Result: string {
 	case Network           = 'network';
 	case RemoteError       = 'remote-error';
 	case Unexpected        = 'unexpected';
+	case VerifiedTrackingUnavailable = 'verified-tracking-unavailable';
 }
