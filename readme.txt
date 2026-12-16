@@ -3,29 +3,34 @@ Contributors: uibms
 Tags: analytics, posthog, dashboard
 Requires at least: 6.9
 Requires PHP: 8.3
-Stable tag: 0.0.6
+Stable tag: 0.0.7
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Independent modular WordPress integration for PostHog, with on-demand read-only Web Analytics.
+Independent modular WordPress integration for PostHog, with optional automatic Web Analytics tracking and on-demand reports.
 
 == Description ==
 
-WP HogKit provides a modular PostHog integration. This development build includes an optional, on-demand Web Analytics report. It reads aggregate visitors, pageviews, sessions, average session duration, bounce rate and daily pageviews from a connected PostHog project. Visitor collection, SDK, schedules, historical analytics storage and custom tables remain inactive.
+WP HogKit provides a modular PostHog integration. Enable Web Analytics in Products, connect a PostHog project, and HogKit synchronizes the project's public tracking token and loads PostHog on public pages. It captures pageviews and PostHog autocapture events. The Analytics screen also provides an on-demand aggregate report of visitors, pageviews, sessions, average session duration, bounce rate and daily pageviews. Disable Web Analytics to stop new collection.
 
 == External services ==
 
-Only after an administrator explicitly verifies or tests a connection, or presses Load report, the WordPress server sends the scoped API key in an HTTPS Authorization header to the selected PostHog EU or US Cloud API; the project ID is included in the URL. Analytics queries are read-only and return aggregate session metrics for a selected period. Responses are cached locally for up to five minutes within the configured cache limit. No visitor-level records, capture events or remote mutations are used. The API key is encrypted locally and never returned to the browser. The service is independent of UIBMS: https://posthog.com/terms and https://posthog.com/privacy. No UIBMS service or telemetry.
+When an administrator verifies or tests a connection, the WordPress server sends the scoped server API key in an HTTPS Authorization header to the selected PostHog EU or US Cloud API; the project ID is included in the URL. HogKit uses the authenticated project response to store only the public `phc_` project token. The private server API key is encrypted locally and never returned to the browser. When Web Analytics is enabled and a matching public token is available, the browser loads PostHog's JavaScript from the regional PostHog asset host and sends pageview and autocapture events to the regional ingestion host. These events can include page URLs, referrers, browser/device metadata and interaction data as configured by PostHog. The public token is designed for browser use and cannot run HogKit's read-only queries. Report queries are requested only after an administrator selects Load report; they return aggregate session metrics and are cached locally for up to five minutes within the configured cache limit. HogKit does not yet provide consent management. Configure your site's privacy notice and consent controls as required, or keep Web Analytics disabled until collection is permitted. The service is independent of UIBMS: https://posthog.com/terms and https://posthog.com/privacy. No UIBMS service or telemetry.
 
 == Connection setup ==
 
-Use HTTPS for WordPress administration and a dedicated PostHog personal or service-account API key limited to the intended project with project:read. Web Analytics additionally requires query:read. The public ingestion token is not a read credential. Choose the correct region and numeric project ID. Verify and save, manually retest or remove the local connection. Enable Web Analytics in Products, then select a range and explicitly load a report. Removal does not revoke the key in PostHog. OpenSSL AES-256-GCM and unique AUTH_KEY/AUTH_SALT in wp-config.php or a dedicated WPHOGKIT_VAULT_KEY constant (random secret at least 32 characters) are required for encrypted storage. Rotation or loss of the encryption secret requires re-entering the API key. Keep secrets and backups secure. Custom / self-hosted destinations and OAuth are not supported in this batch.
+Use HTTPS for WordPress administration and a dedicated PostHog personal or service-account API key limited to the intended project with project:read and query:read scopes. Choose the correct region and numeric project ID. Verify and save; HogKit fetches the public project token for browser tracking. If token synchronization fails, use Test & sync tracking in Settings. Enable Web Analytics in Products to start tracking on public pages; select a range and explicitly load a report for aggregate analytics. Removing the local connection does not revoke the key in PostHog. OpenSSL AES-256-GCM and unique AUTH_KEY/AUTH_SALT in wp-config.php or a dedicated WPHOGKIT_VAULT_KEY constant (random secret at least 32 characters) are required for encrypted storage. Rotation or loss of the encryption secret requires re-entering the API key. Keep secrets and backups secure. Custom / self-hosted destinations and OAuth are not supported in this batch.
 
 == Installation ==
 
 Install the plugin ZIP in a single-site WordPress installation with WordPress 6.9+ and PHP 8.3+. Activate and open HogKit. Multisite is not supported in this foundation. Deactivation retains local settings, encrypted connection, product intent, aggregate cache and appearance preference. Uninstall on a supported single site removes recognized HogKit records and capabilities. Historical analytics storage is not implemented.
 
 == Changelog ==
+
+= 0.0.7 =
+* Synchronize the public PostHog project token after connection verification and automatically load PostHog tracking on public pages when Web Analytics is enabled.
+* Show tracking readiness in Settings and Overview, and provide a manual token resynchronization action.
+* Surface safe PostHog query errors and upstream HTTP status in Analytics reports.
 
 = 0.0.6 =
 * Fix Web Analytics query to use PostHog's session distinct_id column when counting visitors.
