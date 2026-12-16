@@ -1,6 +1,6 @@
 <?php
 /**
- * Aggregated web analytics report backed by PostHog's read-only HogQL API.
+ * Bounded aggregate Web Analytics reports using PostHog's supported digest API.
  *
  * @package WPHogKit
  */
@@ -15,7 +15,7 @@ final class AnalyticsService {
 
 	public function __construct( private readonly Connection $connection = new Connection() ) {}
 
-	/** @return array{ok:bool,code:string,data:array<string,mixed>} */
+	/** @return array{ok:true,code:'',data:array<string,mixed>}|array{ok:false,code:string,http_status:int,data:array{}} */
 	public function report( int $days, int $cache_limit ): array {
 		if ( ! in_array( $days, self::RANGES, true ) ) {
 			return self::failure( 'invalid_range' );
@@ -30,16 +30,11 @@ final class AnalyticsService {
 			$cached['cached'] = true;
 			return array( 'ok' => true, 'code' => '', 'data' => $cached );
 		}
-		$end   = time();
-		$start = $end - ( $days * DAY_IN_SECONDS );
-		$start_text = gmdate( 'Y-m-d H:i:s', $start );
-		$end_text   = gmdate( 'Y-m-d H:i:s', $end );
-		$query      = self::query( $start_text, $end_text );
-		$response   = $this->connection->query( $query );
+		$response = $this->connection->web_analytics_digest( $days );
 		if ( ! $response->ok ) {
 			return self::failure( $response->error, $response->http_status );
 		}
-		$report = self::normalize( $response->rows, $days, $start_text, $end_text );
+		$report = self::normalize( $response->data, $days );
 		if ( null === $report ) {
 			return self::failure( 'invalid_response' );
 		}
@@ -48,93 +43,177 @@ final class AnalyticsService {
 		return array( 'ok' => true, 'code' => '', 'data' => $report );
 	}
 
-	private static function query( string $start, string $end ): string {
-		// Dates are generated in a strict server-side format; no request SQL or values enter HogQL.
-		return "WITH filtered AS (\n" .
-			" SELECT distinct_id, toDate(\$start_timestamp) AS day, \$pageview_count AS pageviews, \$session_duration AS duration, \$is_bounce AS bounced\n" .
-			" FROM sessions\n" .
-			" WHERE \$start_timestamp >= toDateTime('" . $start . "') AND \$start_timestamp < toDateTime('" . $end . "')\n" .
-			")\n" .
-			"SELECT 'total' AS bucket, '' AS day, uniq(distinct_id) AS visitors, ifNull(sum(pageviews), 0) AS pageviews, count() AS sessions, if(count() = 0, 0, ifNull(avg(duration), 0)) AS duration, if(count() = 0, 0, countIf(bounced) / count()) AS bounce_rate FROM filtered\n" .
-			"UNION ALL\n" .
-			"SELECT 'day' AS bucket, toString(day) AS day, uniq(distinct_id) AS visitors, ifNull(sum(pageviews), 0) AS pageviews, count() AS sessions, if(count() = 0, 0, ifNull(avg(duration), 0)) AS duration, if(count() = 0, 0, countIf(bounced) / count()) AS bounce_rate FROM filtered GROUP BY day ORDER BY bucket, day";
-	}
-
-	/** @param list<list<mixed>> $rows @return array<string,mixed>|null */
-	private static function normalize( array $rows, int $days, string $start, string $end ): ?array {
-		$total  = null;
-		$series = array();
-		foreach ( $rows as $row ) {
-			if ( count( $row ) !== 7 || ! is_string( $row[0] ) ) {
+	/** @param array<string,mixed> $data @return array<string,mixed>|null */
+	private static function normalize( array $data, int $days ): ?array {
+		$fields = array(
+			'visitors'             => 'count',
+			'pageviews'            => 'count',
+			'sessions'             => 'count',
+			'bounce_rate'          => 'ratio',
+			'avg_session_duration' => 'duration',
+		);
+		$metrics    = array();
+		$comparison = array();
+		foreach ( $fields as $field => $kind ) {
+			if ( ! isset( $data[ $field ] ) || ! is_array( $data[ $field ] ) || ! array_key_exists( 'current', $data[ $field ] ) ) {
 				return null;
 			}
-			$values = array_slice( $row, 2 );
-			$empty_sessions = is_numeric( $row[4] ) && 0.0 === (float) $row[4];
-			foreach ( $values as $index => $number ) {
-				// PostHog may serialize an empty average as null even when its query
-				// contains ifNull(). With no sessions this metric is safely zero.
-				if ( 3 === $index && null === $number && $empty_sessions ) {
-					continue;
-				}
-				if ( ! is_int( $number ) && ! is_float( $number ) && ! ( is_string( $number ) && is_numeric( $number ) ) ) {
-					return null;
-				}
-				$value = (float) $number;
-				if ( ! is_finite( $value ) || $value < 0 || $value > PHP_INT_MAX || ( $index < 3 && floor( $value ) !== $value ) || ( 4 === $index && $value > 1 ) ) {
-					return null;
-				}
+			$current_value  = $data[ $field ]['current'];
+			$previous_value = $data[ $field ]['previous'] ?? null;
+			$current        = self::metric_value( $current_value, $kind );
+			$previous       = null === $previous_value ? null : self::metric_value( $previous_value, $kind );
+			if ( null === $current && 'ratio' === $kind && 0 === ( $metrics['sessions'] ?? null ) ) {
+				$current = 0.0;
 			}
-			$record = array(
-				'visitors'              => (int) $row[2],
-				'pageviews'             => (int) $row[3],
-				'sessions'              => (int) $row[4],
-				'averageSessionDuration' => (int) round( (float) $row[5] ),
-				'bounceRate'            => (float) $row[6],
+			if ( null === $previous && 'ratio' === $kind && 0 === ( $comparison['sessions']['previous'] ?? null ) ) {
+				$previous = 0.0;
+			}
+			if ( null === $current || ( null !== $previous_value && null === $previous ) ) {
+				return null;
+			}
+			$name = 'avg_session_duration' === $field ? 'averageSessionDuration' : ( 'bounce_rate' === $field ? 'bounceRate' : $field );
+			$metrics[ $name ] = $current;
+			$change = $data[ $field ]['change'] ?? null;
+			$comparison[ $name ] = array(
+				'previous' => $previous,
+				'percent'  => self::change_percent( is_array( $change ) ? ( $change['percent'] ?? null ) : null ),
 			);
-			if ( 'total' === $row[0] && '' === $row[1] ) {
-				$total = $record;
-			} elseif ( 'day' === $row[0] && is_string( $row[1] ) && 1 === preg_match( '/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/D', $row[1] ) ) {
-				$series[] = array_merge( array( 'date' => $row[1] ), $record );
-			} else {
-				return null;
-			}
 		}
-		if ( null === $total || count( $series ) > $days + 1 ) {
+
+		$pages   = self::normalize_list( $data['top_pages'] ?? array(), 'page' );
+		$sources = self::normalize_list( $data['top_sources'] ?? array(), 'source' );
+		$goals   = self::normalize_list( $data['goals'] ?? array(), 'goal' );
+		if ( null === $pages || null === $sources || null === $goals ) {
 			return null;
 		}
-		$daily = array();
-		foreach ( $series as $point ) {
-			if ( ! checkdate( (int) substr( $point['date'], 5, 2 ), (int) substr( $point['date'], 8, 2 ), (int) substr( $point['date'], 0, 4 ) ) || isset( $daily[ $point['date'] ] ) ) {
-				return null;
+
+		$metadata = isset( $data['metadata'] ) && is_array( $data['metadata'] ) ? $data['metadata'] : array();
+		$notes    = array();
+		if ( isset( $metadata['notes'] ) && is_array( $metadata['notes'] ) && array_is_list( $metadata['notes'] ) ) {
+			foreach ( array_slice( $metadata['notes'], 0, 10 ) as $note ) {
+				$text = self::text( $note, 240 );
+				if ( null !== $text ) {
+					$notes[] = $text;
+				}
 			}
-			$daily[ $point['date'] ] = $point;
 		}
-		$utc  = new \DateTimeZone( 'UTC' );
-		$day  = new \DateTimeImmutable( substr( $start, 0, 10 ), $utc );
-		$last = new \DateTimeImmutable( substr( $end, 0, 10 ), $utc );
-		$series = array();
-		for ( ; $day <= $last; $day = $day->modify( '+1 day' ) ) {
-			$date = $day->format( 'Y-m-d' );
-			$series[] = $daily[ $date ] ?? array_merge(
-				array( 'date' => $date ),
-				array(
-					'visitors' => 0,
-					'pageviews' => 0,
-					'sessions' => 0,
-					'averageSessionDuration' => 0,
-					'bounceRate' => 0,
-				)
-			);
-		}
+
 		return array(
-			'range' => array( 'days' => $days, 'startUtc' => $start, 'endUtc' => $end ),
-			'metrics' => $total,
-			'series' => $series,
-			'generatedAtUtc' => gmdate( 'Y-m-d H:i:s' ),
+			'range' => array(
+				'days'               => $days,
+				'startDate'          => self::date( $metadata['date_from'] ?? null ),
+				'endDate'            => self::date( $metadata['date_to'] ?? null ),
+				'timezone'           => self::text( $metadata['timezone'] ?? null, 80 ),
+				'filterTestAccounts' => is_bool( $metadata['filter_test_accounts'] ?? null ) ? $metadata['filter_test_accounts'] : null,
+			),
+			'metrics'        => $metrics,
+			'comparison'     => $comparison,
+			'topPages'       => $pages,
+			'topSources'     => $sources,
+			'goals'           => $goals,
+			'dataStatus'      => self::text( $metadata['data_status'] ?? null, 40 ) ?? 'unknown',
+			'notes'           => $notes,
+			'generatedAtUtc'  => gmdate( 'Y-m-d H:i:s' ),
 		);
 	}
 
-	/** @return array{ok:false,code:string,data:array{}} */
+	/** @return int|float|string|null */
+	private static function metric_value( mixed $value, string $kind ): int|float|string|null {
+		if ( 'duration' === $kind ) {
+			if ( null === $value ) {
+				return '—';
+			}
+			if ( ! is_string( $value ) ) {
+				return null;
+			}
+			$text = self::text( $value, 64 );
+			return null === $text ? ( '' === trim( $value ) ? '—' : null ) : $text;
+		}
+		if ( ! is_int( $value ) && ! is_float( $value ) && ! ( is_string( $value ) && is_numeric( $value ) ) ) {
+			return null;
+		}
+		$number = (float) $value;
+		if ( ! is_finite( $number ) || $number < 0 || $number > PHP_INT_MAX ) {
+			return null;
+		}
+		if ( 'count' === $kind ) {
+			return floor( $number ) === $number ? (int) $number : null;
+		}
+		if ( 'ratio' === $kind ) {
+			return $number <= 1 ? $number : null;
+		}
+		return null;
+	}
+
+	private static function change_percent( mixed $value ): ?float {
+		if ( ! is_int( $value ) && ! is_float( $value ) && ! ( is_string( $value ) && is_numeric( $value ) ) ) {
+			return null;
+		}
+		$number = (float) $value;
+		return is_finite( $number ) && abs( $number ) <= 1000000 ? round( $number, 1 ) : null;
+	}
+
+	/** @param mixed $value @return list<array<string,int|string|null>>|null */
+	private static function normalize_list( mixed $value, string $kind ): ?array {
+		if ( ! is_array( $value ) || ! array_is_list( $value ) || count( $value ) > 20 ) {
+			return null;
+		}
+		$items = array();
+		foreach ( $value as $item ) {
+			if ( ! is_array( $item ) ) {
+				return null;
+			}
+			$change  = $item['change'] ?? null;
+			$percent = self::change_percent( is_array( $change ) ? ( $change['percent'] ?? null ) : null );
+			if ( 'page' === $kind ) {
+				$host_value = $item['host'] ?? null;
+				$host  = is_string( $host_value ) ? trim( sanitize_text_field( $host_value ) ) : null;
+				$path  = self::text( $item['path'] ?? null, 300 );
+				$count = self::metric_value( $item['visitors'] ?? null, 'count' );
+				if ( null === $host || strlen( $host ) > 200 || null === $path || ! is_int( $count ) ) {
+					return null;
+				}
+				$items[] = array( 'host' => $host, 'path' => $path, 'visitors' => $count, 'percent' => $percent );
+			} elseif ( 'source' === $kind ) {
+				$name  = self::text( $item['name'] ?? null, 200 );
+				$count = self::metric_value( $item['visitors'] ?? null, 'count' );
+				if ( null === $name || ! is_int( $count ) ) {
+					return null;
+				}
+				$items[] = array( 'name' => $name, 'visitors' => $count, 'percent' => $percent );
+			} else {
+				$name  = self::text( $item['name'] ?? null, 200 );
+				$count = self::metric_value( $item['conversions'] ?? null, 'count' );
+				if ( null === $name || ! is_int( $count ) ) {
+					return null;
+				}
+				$items[] = array( 'name' => $name, 'conversions' => $count, 'percent' => $percent );
+			}
+		}
+		return $items;
+	}
+
+	private static function date( mixed $value ): ?string {
+		$text = self::text( $value, 40 );
+		if ( null === $text ) {
+			return null;
+		}
+		$date = substr( $text, 0, 10 );
+		if ( 1 !== preg_match( '/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/D', $date ) || ! checkdate( (int) substr( $date, 5, 2 ), (int) substr( $date, 8, 2 ), (int) substr( $date, 0, 4 ) ) ) {
+			return null;
+		}
+		return $date;
+	}
+
+	private static function text( mixed $value, int $max_length ): ?string {
+		if ( ! is_string( $value ) ) {
+			return null;
+		}
+		$text = trim( sanitize_text_field( $value ) );
+		return '' !== $text && strlen( $text ) <= $max_length ? $text : null;
+	}
+
+	/** @return array{ok:false,code:string,http_status:int,data:array{}} */
 	private static function failure( string $code, int $http_status = 0 ): array {
 		return array( 'ok' => false, 'code' => $code, 'http_status' => $http_status, 'data' => array() );
 	}

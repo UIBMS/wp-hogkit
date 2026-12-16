@@ -250,7 +250,7 @@
 					h('input', { id: 'hk-project-id', name: 'project_id', type: 'text', defaultValue: c.projectId || '', inputMode: 'numeric', pattern: '[1-9][0-9]{0,15}', maxLength: 16, required: true }),
 					h('label', { htmlFor: 'hk-api-key' }, c.state === 'saved' ? __('New server API key', 'wp-hogkit') : __('Server API key', 'wp-hogkit')),
 					h('input', { id: 'hk-api-key', name: 'api_key', type: 'password', autoComplete: 'new-password', minLength: 16, maxLength: 512, required: true, 'aria-describedby': 'hk-api-key-help' }),
-					h('p', { id: 'hk-api-key-help' }, __('Use a personal or service-account API key limited to this project with project:read and query:read. HogKit uses this private server key for reports and to retrieve your public tracking token automatically. Do not enter the public phc_ token here. The server key is stored encrypted and never sent to visitors.', 'wp-hogkit')),
+					h('p', { id: 'hk-api-key-help' }, __('Use a personal or service-account API key limited to this project with project:read. Analytics reports also require web_analytics:read. HogKit uses this private server key for reports and to retrieve your public tracking token automatically. Do not enter the public phc_ token here. The server key is stored encrypted and never sent to visitors.', 'wp-hogkit')),
 					h('button', { type: 'submit', className: 'hk-button hk-primary', disabled: !enabled }, c.state === 'saved' ? __('Verify & replace connection', 'wp-hogkit') : __('Verify & save connection', 'wp-hogkit'))
 				)
 			),
@@ -305,14 +305,14 @@
 		);
 	}
 	const analyticsErrors = {
-		forbidden: __('PostHog denied the query. Add the query:read scope to this project API key.', 'wp-hogkit'),
+		forbidden: __('PostHog denied Web Analytics access. Add the web_analytics:read scope to this project API key.', 'wp-hogkit'),
 		unauthorized: __('PostHog rejected the saved API key. Replace it in Settings.', 'wp-hogkit'),
-		not_found: __('PostHog could not find the query endpoint or project. Check the region and project ID.', 'wp-hogkit'),
-		throttled: __('PostHog rate limited the query. Wait briefly, then try again.', 'wp-hogkit'),
+		not_found: __('PostHog could not find this project or its Web Analytics report endpoint. Check the region and project ID.', 'wp-hogkit'),
+		throttled: __('PostHog rate limited this report. Wait briefly, then try again.', 'wp-hogkit'),
 		redirect: __('PostHog redirected the report request. Check the selected region and API endpoint.', 'wp-hogkit'),
-		query_failed: __('PostHog rejected HogKit’s report query. Check the query:read scope and Query API compatibility.', 'wp-hogkit'),
-		remote_error: __('PostHog returned a server error while running the report.', 'wp-hogkit'),
-		invalid_response: __('HogKit could not read PostHog’s analytics result. Try again; if it continues, contact support with the plugin version.', 'wp-hogkit'),
+		request_failed: __('PostHog rejected the Web Analytics report request. Check the API key scope and project access.', 'wp-hogkit'),
+		remote_error: __('PostHog returned a server error while preparing the report.', 'wp-hogkit'),
+		invalid_response: __('PostHog or an intermediary returned an unexpected response. Check whether a server or security plugin is changing API responses, then try again.', 'wp-hogkit'),
 		wp_response: __('WordPress returned an unreadable report response. Check the site’s PHP or security logs.', 'wp-hogkit'),
 		not_connected: __('Connect a PostHog project in Settings before loading analytics.', 'wp-hogkit'),
 		connection_locked: __('The encrypted connection is unavailable. Review the vault key and reconnect.', 'wp-hogkit'),
@@ -322,10 +322,11 @@
 		network: __('The request could not reach PostHog. Check server HTTPS access and try again.', 'wp-hogkit'),
 		default: __('The analytics report could not be loaded. Check the connection and try again.', 'wp-hogkit')
 	};
-	function formatDuration(value) {
-		const seconds = Math.max(0, Math.round(Number(value) || 0));
-		if (seconds < 60) return seconds + 's';
-		return Math.floor(seconds / 60) + 'm ' + (seconds % 60) + 's';
+	function formatMetricValue(key, value) {
+		if (value === null || value === undefined) return '—';
+		if (key === 'averageSessionDuration') return isText(value) ? value : '—';
+		if (key === 'bounceRate') return (Math.max(0, Number(value) || 0) * 100).toFixed(1) + '%';
+		return Number(value).toLocaleString();
 	}
 	function AnalyticsPage() {
 		const analytics = config.analytics;
@@ -342,7 +343,7 @@
 				method: 'POST', credentials: 'same-origin',
 				headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString()
 			}).then(response => response.json().then(payload => ({ response, payload })).catch(() => { throw new Error(analyticsErrors.wp_response); })).then(({ response, payload }) => {
-				if (!response.ok || !payload || payload.success !== true || !isRecord(payload.data) || !isRecord(payload.data.metrics) || !Array.isArray(payload.data.series)) {
+				if (!response.ok || !payload || payload.success !== true || !isRecord(payload.data) || !isRecord(payload.data.metrics) || !isRecord(payload.data.comparison) || !Array.isArray(payload.data.topPages) || !Array.isArray(payload.data.topSources) || !Array.isArray(payload.data.goals)) {
 					const code = payload && isRecord(payload.data) && typeof payload.data.code === 'string' ? payload.data.code : 'default';
 					let message = Object.hasOwn(analyticsErrors, code) ? analyticsErrors[code] : analyticsErrors.default;
 					const httpStatus = payload && isRecord(payload.data) ? Number(payload.data.http_status) : 0;
@@ -371,41 +372,63 @@
 			))
 		);
 		const metrics = report?.metrics;
-		const maxViews = report?.series?.reduce((max, point) => Math.max(max, Number(point.pageviews) || 0), 0) || 0;
-		const metricCards = metrics ? [
-			[__('Visitors', 'wp-hogkit'), Number(metrics.visitors).toLocaleString()],
-			[__('Pageviews', 'wp-hogkit'), Number(metrics.pageviews).toLocaleString()],
-			[__('Sessions', 'wp-hogkit'), Number(metrics.sessions).toLocaleString()],
-			[__('Average session duration', 'wp-hogkit'), formatDuration(metrics.averageSessionDuration)],
-			[__('Bounce rate', 'wp-hogkit'), (Number(metrics.bounceRate) * 100).toFixed(1) + '%']
-		] : [];
+		const metricDefinitions = [
+			['visitors', __('Visitors', 'wp-hogkit')],
+			['pageviews', __('Pageviews', 'wp-hogkit')],
+			['sessions', __('Sessions', 'wp-hogkit')],
+			['averageSessionDuration', __('Average session duration', 'wp-hogkit')],
+			['bounceRate', __('Bounce rate', 'wp-hogkit')]
+		];
+		const metricCards = metrics ? metricDefinitions.map(([key, label]) => {
+			const comparison = isRecord(report.comparison[key]) ? report.comparison[key] : null;
+			const previous = comparison ? comparison.previous : null;
+			const percent = comparison && comparison.percent !== null && comparison.percent !== undefined && Number.isFinite(Number(comparison.percent)) ? Number(comparison.percent) : null;
+			const previousLabel = previous === null || previous === undefined
+				? __('Previous-period comparison unavailable', 'wp-hogkit')
+				: __('Previous period', 'wp-hogkit') + ': ' + formatMetricValue(key, previous) + (percent === null ? '' : ' (' + (percent > 0 ? '+' : '') + percent.toFixed(1) + '%)');
+			return h('div', { className: 'hk-metric-card', key },
+				h('span', { className: 'hk-muted' }, label),
+				h('strong', null, formatMetricValue(key, metrics[key])),
+				h('span', { className: 'hk-muted hk-metric-compare' }, previousLabel)
+			);
+		}) : [];
+		const range = report?.range;
+		const period = range && isText(range.startDate) && isText(range.endDate)
+			? range.startDate + ' – ' + range.endDate + (isText(range.timezone) ? ' (' + range.timezone + ')' : '')
+			: days + ' ' + __('complete days ending yesterday in the PostHog project time zone', 'wp-hogkit');
+		const listSection = (title, items, name, countKey, countLabel) => section(title, items.length
+			? h('ul', { className: 'hk-analytics-list' }, items.map((item, index) => {
+				const label = name === 'page' ? [item.host, item.path].filter(isText).join('') : item[name];
+				return h('li', { className: 'hk-analytics-row', key: name + '-' + index },
+					h('span', { className: 'hk-analytics-name' }, label),
+					h('span', { className: 'hk-analytics-value' }, Number(item[countKey]).toLocaleString() + ' ' + countLabel)
+				);
+			}))
+			: h('p', { className: 'hk-muted' }, __('No data is available for this section in the selected period.', 'wp-hogkit')));
 		return h('div', null,
 			pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')),
 			section(__('Traffic overview', 'wp-hogkit'), h('div', { className: 'hk-stack' },
 				h('div', { className: 'hk-analytics-toolbar' },
 					h('label', { htmlFor: 'hk-analytics-range' }, __('Reporting period', 'wp-hogkit')),
 				h('select', { id: 'hk-analytics-range', value: days, onChange: event => { setDays(event.target.value); setReport(null); setError(''); } },
-						h('option', { value: '7' }, __('Last 7 days', 'wp-hogkit')),
-						h('option', { value: '30' }, __('Last 30 days', 'wp-hogkit')),
-						h('option', { value: '90' }, __('Last 90 days', 'wp-hogkit'))
+					h('option', { value: '7' }, __('Last 7 complete days', 'wp-hogkit')),
+					h('option', { value: '30' }, __('Last 30 complete days', 'wp-hogkit')),
+					h('option', { value: '90' }, __('Last 90 complete days', 'wp-hogkit'))
 					),
 					h('button', { type: 'button', className: 'hk-button hk-primary', disabled: loading, onClick: loadReport }, loading ? __('Loading…', 'wp-hogkit') : __('Load report', 'wp-hogkit'))
 				),
 				error ? h('p', { className: 'hk-feedback', role: 'alert' }, error) : null,
-				report ? h('p', { className: 'hk-muted', role: 'status' }, (report.cached ? __('Cached report', 'wp-hogkit') : __('Updated', 'wp-hogkit')) + ': ' + report.generatedAtUtc + ' UTC') : h('p', { className: 'hk-muted', role: 'status' }, __('Reports are requested only when you select Load report.', 'wp-hogkit')),
-				metrics ? h('div', { className: 'hk-metric-grid' }, metricCards.map(([label, value]) => h('div', { className: 'hk-metric-card', key: label }, h('span', { className: 'hk-muted' }, label), h('strong', null, value)))) : null
+				report ? h('p', { className: 'hk-muted', role: 'status' }, (report.cached ? __('Cached report', 'wp-hogkit') : __('Updated', 'wp-hogkit')) + ': ' + report.generatedAtUtc + ' UTC · ' + period) : h('p', { className: 'hk-muted', role: 'status' }, __('Reports are requested only after you select Load report. PostHog reports complete days in the project time zone.', 'wp-hogkit')),
+				report && report.dataStatus !== 'ok' ? h('p', { className: 'hk-feedback', role: 'status' }, __('PostHog report status', 'wp-hogkit') + ': ' + report.dataStatus) : null,
+				report && report.range?.filterTestAccounts === true ? h('p', { className: 'hk-muted' }, __('PostHog is excluding test accounts from this report.', 'wp-hogkit')) : null,
+				report?.notes?.length ? h('ul', { className: 'hk-feedback hk-analytics-notes' }, report.notes.map((note, index) => h('li', { key: 'note-' + index }, note))) : null,
+				metrics ? h('div', { className: 'hk-metric-grid' }, metricCards) : null
 			)),
-			report ? section(__('Pageviews by day', 'wp-hogkit'), h('div', { className: 'hk-chart', role: 'img', 'aria-label': __('Daily pageviews for the selected period', 'wp-hogkit') },
-				report.series.map((point, index) => {
-					const height = maxViews > 0 ? Math.max(2, (Number(point.pageviews) / maxViews) * 100) : 2;
-					const tickEvery = Math.max(1, Math.ceil(report.series.length / 10));
-					const label = index % tickEvery === 0 || index === report.series.length - 1 ? point.date.slice(5) : '';
-					return h('div', { className: 'hk-chart-column', key: point.date, title: point.date + ': ' + Number(point.pageviews).toLocaleString() + ' pageviews' },
-						h('div', { className: 'hk-chart-bar', style: { height: height + '%' } }),
-						h('span', { className: 'hk-chart-label' }, label)
-					);
-				})
-			)) : null
+			report ? h('div', { className: 'hk-analytics-detail-grid' },
+				listSection(__('Top pages', 'wp-hogkit'), report.topPages, 'page', 'visitors', __('visitors', 'wp-hogkit')),
+				listSection(__('Top traffic sources', 'wp-hogkit'), report.topSources, 'name', 'visitors', __('visitors', 'wp-hogkit')),
+				listSection(__('Conversion goals', 'wp-hogkit'), report.goals, 'name', 'conversions', __('conversions', 'wp-hogkit'))
+			) : null
 		);
 	}
 	function App() {

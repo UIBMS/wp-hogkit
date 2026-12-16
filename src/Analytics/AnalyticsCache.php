@@ -15,7 +15,7 @@ final class AnalyticsCache {
 	private const VERSION = 1;
 
 	public static function key( string $region, string $project_id, int $days ): string {
-		return hash( 'sha256', implode( '|', array( 'analytics-v1', $region, $project_id, $days ) ) );
+		return hash( 'sha256', implode( '|', array( 'web-analytics-digest-v1', $region, $project_id, $days ) ) );
 	}
 
 	/** @return array<string,mixed>|null */

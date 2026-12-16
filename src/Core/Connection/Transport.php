@@ -104,23 +104,15 @@ final class Transport {
 		return is_string( $token ) && TrackingToken::valid( $token ) ? $token : null;
 	}
 
-	/** Run a single bounded, read-only HogQL query supplied by bundled code. */
-	public function query( #[\SensitiveParameter] Profile $profile, string $hogql ): QueryResponse {
-		$url = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/query/';
-		$body = wp_json_encode(
-			array(
-				'query' => array(
-					'kind'  => 'HogQLQuery',
-					'query' => $hogql,
-				),
-				'name'  => 'WP HogKit web analytics',
-			)
-		);
-		if ( ! is_string( $body ) ) {
-			return QueryResponse::failure( 'invalid_request' );
+	/** Read one bounded, read-only report from PostHog's supported Web Analytics API. */
+	public function web_analytics_digest( #[\SensitiveParameter] Profile $profile, int $days ): AnalyticsResponse {
+		if ( ! in_array( $days, array( 7, 30, 90 ), true ) ) {
+			return AnalyticsResponse::failure( 'invalid_range' );
 		}
+		$query = http_build_query( array( 'days' => $days, 'compare' => 'true' ), '', '&', PHP_QUERY_RFC3986 );
+		$url   = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/web_analytics/weekly_digest/?' . $query;
 		try {
-			$response = wp_safe_remote_post(
+			$response = wp_safe_remote_get(
 				$url,
 				array(
 					'timeout'             => 20,
@@ -133,20 +125,18 @@ final class Transport {
 					'headers'             => array(
 						'Authorization' => 'Bearer ' . $profile->bearer(),
 						'Accept'        => 'application/json',
-						'Content-Type'  => 'application/json',
 					),
-					'body'                => $body,
 				)
 			);
 		} catch ( \Throwable $error ) {
-			return QueryResponse::failure( 'network' );
+			return AnalyticsResponse::failure( 'network' );
 		}
 		if ( is_wp_error( $response ) ) {
-			return QueryResponse::failure( 'network' );
+			return AnalyticsResponse::failure( 'network' );
 		}
 		$status = (int) wp_remote_retrieve_response_code( $response );
 		if ( 200 !== $status ) {
-			return QueryResponse::failure(
+			return AnalyticsResponse::failure(
 				match ( true ) {
 					401 === $status => 'unauthorized',
 					403 === $status => 'forbidden',
@@ -154,7 +144,7 @@ final class Transport {
 					429 === $status => 'throttled',
 					$status >= 300 && $status < 400 => 'redirect',
 					$status >= 500 && $status < 600 => 'remote_error',
-					default => 'query_failed',
+					default => 'request_failed',
 				},
 				$status
 			);
@@ -162,17 +152,12 @@ final class Transport {
 		$type = wp_remote_retrieve_header( $response, 'content-type' );
 		$json = wp_remote_retrieve_body( $response );
 		if ( ! is_string( $type ) || 'application/json' !== strtolower( trim( explode( ';', $type, 2 )[0] ) ) || strlen( $json ) >= self::MAX_RESPONSE ) {
-			return QueryResponse::failure( 'invalid_response' );
+			return AnalyticsResponse::failure( 'invalid_response' );
 		}
 		$data = json_decode( $json, true, 32 );
-		if ( ! is_array( $data ) || ! isset( $data['results'] ) || ! is_array( $data['results'] ) || ! array_is_list( $data['results'] ) || count( $data['results'] ) > 92 ) {
-			return QueryResponse::failure( 'invalid_response' );
+		if ( ! is_array( $data ) || array_is_list( $data ) ) {
+			return AnalyticsResponse::failure( 'invalid_response' );
 		}
-		foreach ( $data['results'] as $row ) {
-			if ( ! is_array( $row ) || ! array_is_list( $row ) || count( $row ) !== 7 ) {
-				return QueryResponse::failure( 'invalid_response' );
-			}
-		}
-		return QueryResponse::success( $data['results'] );
+		return AnalyticsResponse::success( $data );
 	}
 }
