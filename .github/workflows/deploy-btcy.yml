@@ -11,8 +11,6 @@ on:
 permissions:
   contents: read
 
-# Package and source integrity verified.
-
 concurrency:
   group: wp-hogkit-btcy-deployment
   cancel-in-progress: false
@@ -36,26 +34,28 @@ jobs:
           printf '%s  %s\n' 42a1da0738b569d90851cedd732fbbc24d3aa7de5b975d145eb35a9e52e91fbf "$RUNNER_TEMP/wp-hogkit-0.0.8.zip" | sha256sum --check --status
           echo "Package integrity: PASS"
 
-      - name: Check WordPress credentials (presence only)
+      - name: Check FTPS credentials (presence only)
         shell: bash
         env:
-          SITE_PRESENT: ${{ vars.WP_SITE != '' }}
-          USER_PRESENT: ${{ secrets.WP_USERNAME != '' }}
-          ADMIN_PRESENT: ${{ secrets.WP_ADMIN_PASSWORD != '' }}
-          APPLICATION_PRESENT: ${{ secrets.WP_APPLICATION_PASSWORD != '' }}
+          FTP_HOST_PRESENT: ${{ secrets.FTP_HOST != '' }}
+          FTP_USERNAME_PRESENT: ${{ secrets.FTP_USERNAME != '' }}
+          FTP_PASSWORD_PRESENT: ${{ secrets.FTP_PASSWORD != '' }}
+          FTP_PORT_PRESENT: ${{ secrets.FTP_PORT != '' }}
+          FTP_REMOTE_PATH_PRESENT: ${{ secrets.FTP_REMOTE_PATH != '' }}
         run: |
           python3 - <<'PY'
           import os
-          for name, value in (("WP_SITE", "SITE_PRESENT"), ("WP_USERNAME", "USER_PRESENT"), ("WP_ADMIN_PASSWORD", "ADMIN_PRESENT"), ("WP_APPLICATION_PASSWORD", "APPLICATION_PRESENT")):
-              print(f"{name}: " + ("available" if os.environ.get(value) == "true" else "not available"))
+          for name in ("FTP_HOST", "FTP_USERNAME", "FTP_PASSWORD", "FTP_PORT", "FTP_REMOTE_PATH"):
+              print(f"{name}: " + ("available" if os.environ.get(name + "_PRESENT") == "true" else "not available"))
           PY
 
-      - name: Upload and verify WP HogKit through WordPress administration
+      - name: Upload and verify the existing WP HogKit installation over encrypted FTPS
         shell: bash
         env:
-          WP_SITE_URL: ${{ vars.WP_SITE || 'https://btcy.eu' }}
-          WP_USERNAME: ${{ secrets.WP_USERNAME }}
-          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
-          WP_APPLICATION_PASSWORD: ${{ secrets.WP_APPLICATION_PASSWORD }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PORT: ${{ secrets.FTP_PORT || '21' }}
+          FTP_REMOTE_PATH: ${{ secrets.FTP_REMOTE_PATH || '/home/eristavi/btcy.eu' }}
           HOGKIT_ZIP: ${{ runner.temp }}/wp-hogkit-0.0.8.zip
-        run: python3 .github/scripts/deploy_btcy_wordpress.py
+        run: python3 .github/scripts/deploy_btcy.py
