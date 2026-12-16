@@ -36,6 +36,34 @@ jobs:
       - name: Build allowlisted plugin ZIP
         run: python source/scripts/package.py --output "$RUNNER_TEMP/wp-hogkit-0.0.5.zip"
 
+      - name: Check FTP settings in the development environment (presence only)
+        shell: bash
+        env:
+          FTP_HOST_SECRET: ${{ secrets.FTP_HOST }}
+          FTP_HOST_VARIABLE: ${{ vars.FTP_HOST }}
+          FTP_USERNAME_SECRET: ${{ secrets.FTP_USERNAME }}
+          FTP_USERNAME_VARIABLE: ${{ vars.FTP_USERNAME }}
+          FTP_PASSWORD_SECRET: ${{ secrets.FTP_PASSWORD }}
+          FTP_PASSWORD_VARIABLE: ${{ vars.FTP_PASSWORD }}
+          FTP_PORT_SECRET: ${{ secrets.FTP_PORT }}
+          FTP_PORT_VARIABLE: ${{ vars.FTP_PORT }}
+        run: |
+          python3 - <<'PY'
+          import os
+          labels = {
+              "FTP_HOST secret": "FTP_HOST_SECRET",
+              "FTP_HOST variable": "FTP_HOST_VARIABLE",
+              "FTP_USERNAME secret": "FTP_USERNAME_SECRET",
+              "FTP_USERNAME variable": "FTP_USERNAME_VARIABLE",
+              "FTP_PASSWORD secret": "FTP_PASSWORD_SECRET",
+              "FTP_PASSWORD variable": "FTP_PASSWORD_VARIABLE",
+              "FTP_PORT secret": "FTP_PORT_SECRET",
+              "FTP_PORT variable": "FTP_PORT_VARIABLE",
+          }
+          for label, key in labels.items():
+              print(f"{label}: " + ("available" if os.environ.get(key) else "not available"))
+          PY
+
       - name: Upload WP HogKit files (activation left to site owner)
         shell: bash
         env:
