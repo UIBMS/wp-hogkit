@@ -14,6 +14,7 @@ final class Identifiers {
 	public const SCHEMA_OPTION     = 'wphogkit_schema_version';
 	public const SETTINGS_OPTION   = 'wphogkit_settings';
 	public const CONNECTION_OPTION = 'wphogkit_secret_envelope';
+	public const TRACKING_OPTION   = 'wphogkit_public_project';
 	public const MODULES_OPTION    = 'wphogkit_module_intent';
 	public const CACHE_OPTION      = 'wphogkit_analytics_cache';
 	public const LEGACY_SCHEMA     = 1;
