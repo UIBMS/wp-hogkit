@@ -35,6 +35,27 @@ jobs:
       - name: Build allowlisted plugin ZIP
         run: python source/scripts/package.py --output "$RUNNER_TEMP/wp-hogkit-0.0.5.zip"
 
+      - name: Check alternative deployment credentials (presence only)
+        shell: bash
+        env:
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_PASSWORD || secrets.WORDPRESS_PASSWORD || secrets.WP_ADMIN_PASSWORD || secrets.UIBMS_WP_PASSWORD }}
+          FTP_HOST: ${{ vars.FTP_HOST || secrets.FTP_HOST || vars.WP_FTP_HOST || secrets.WP_FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME || secrets.WP_FTP_USERNAME || secrets.UIBMS_FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD || secrets.WP_FTP_PASSWORD || secrets.UIBMS_FTP_PASSWORD }}
+          FTP_REMOTE_PATH: ${{ vars.FTP_REMOTE_PATH || vars.WP_FTP_PATH }}
+        run: |
+          python3 - <<'PY'
+          import os
+          checks = {
+              "WordPress admin password": ("WP_ADMIN_PASSWORD",),
+              "FTP server": ("FTP_HOST",),
+              "FTP username and password": ("FTP_USERNAME", "FTP_PASSWORD"),
+              "FTP destination path": ("FTP_REMOTE_PATH",),
+          }
+          for label, keys in checks.items():
+              print(f"{label}: " + ("configured" if all(os.environ.get(key) for key in keys) else "not configured"))
+          PY
+
       - name: Upload and activate WP HogKit
         shell: bash
         env:
