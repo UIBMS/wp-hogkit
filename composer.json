@@ -1,0 +1,8 @@
+{
+  "name": "uibms/wp-hogkit",
+  "description": "WP HogKit WordPress foundation",
+  "type": "wordpress-plugin",
+  "license": "GPL-2.0-or-later",
+  "require": { "php": ">=8.3" },
+  "autoload": { "psr-4": { "WPHogKit\\": "src/" } }
+}

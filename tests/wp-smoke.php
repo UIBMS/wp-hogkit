@@ -1,0 +1,51 @@
+<?php
+/**
+ * Run with wp eval-file tests/wp-smoke.php on an isolated WP installation.
+ * No external network or actual PostHog data.
+ */
+
+if ( ! defined( 'WP_CLI' ) || ! WP_CLI ) {
+	exit( 1 );
+}
+require_once ABSPATH . 'wp-admin/includes/plugin.php';
+function hogkit_assert( $condition, $message ) {
+	if ( ! $condition ) {
+		WP_CLI::error( $message );
+	}
+}
+
+hogkit_assert( is_plugin_active( 'wp-hogkit/wp-hogkit.php' ), 'Plugin not active.' );
+hogkit_assert( '0.0.1' === WPHOGKIT_VERSION, 'Wrong version.' );
+hogkit_assert( ! class_exists( 'WPHogKit\\Bootstrap\\Plugin', false ), 'Core loaded outside admin context.' );
+wphogkit_load_core();
+hogkit_assert( \WPHogKit\Core\Storage\Settings::is_ready(), 'Settings missing/malformed.' );
+$settings = get_option( 'wphogkit_settings' );
+hogkit_assert( 2000000 === $settings['storage']['cache_bytes'], 'Wrong cache default.' );
+hogkit_assert( 1000000 === $settings['storage']['diagnostics_bytes'], 'Wrong diagnostic default.' );
+hogkit_assert( 50000000 === $settings['storage']['history_bytes'], 'Wrong historical default.' );
+hogkit_assert( false === $settings['storage']['history_enabled'] && false === $settings['storage']['scheduled_sync'], 'History/jobs unexpectedly enabled.' );
+hogkit_assert( false === $settings['collection_enabled'] && array() === $settings['modules'], 'Collection or module unexpectedly enabled.' );
+$admin = get_role( 'administrator' );
+$editor = get_role( 'editor' );
+foreach ( \WPHogKit\Core\Storage\Lifecycle::CAPS as $cap ) {
+	hogkit_assert( $admin->has_cap( $cap ) && ! $editor->has_cap( $cap ), 'Unexpected capability grant.' );
+}
+$user = get_user_by( 'login', 'hogkit-admin' );
+hogkit_assert( $user instanceof WP_User, 'Missing fixture administrator.' );
+wp_set_current_user( $user->ID );
+hogkit_assert( 'auto' === \WPHogKit\Core\Storage\Preferences::appearance( $user->ID ), 'Theme default incorrect.' );
+hogkit_assert( ! \WPHogKit\Core\Storage\Preferences::save_appearance( $user->ID, 'invalid' ), 'Invalid theme saved.' );
+hogkit_assert( \WPHogKit\Core\Storage\Preferences::save_appearance( $user->ID, 'dark' ), 'Dark theme not saved.' );
+hogkit_assert( 'dark' === \WPHogKit\Core\Storage\Preferences::appearance( $user->ID ), 'Saved theme mismatch.' );
+global $wpdb;
+$tables = $wpdb->get_col( 'SHOW TABLES' );
+foreach ( $tables as $table ) {
+	hogkit_assert( ! str_starts_with( $table, $wpdb->prefix . 'hogkit_' ), 'Unexpected custom table.' );
+}
+foreach ( _get_cron_array() as $hooks ) {
+	foreach ( array_keys( $hooks ) as $hook ) {
+		hogkit_assert( ! str_starts_with( $hook, 'wphogkit_' ), 'Unexpected scheduled job.' );
+	}
+}
+hogkit_assert( false === get_option( 'wphogkit_secret_envelope', false ), 'Unexpected secret envelope.' );
+WP_CLI::success( 'Foundation activation, settings, default-deny policies, role isolation, preference validation, no custom tables/jobs/credentials.' );
