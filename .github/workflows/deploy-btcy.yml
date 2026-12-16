@@ -1,0 +1,45 @@
+name: Deploy WP HogKit to btcy.eu
+
+on:
+  push:
+    branches:
+      - deploy/btcy-wp-hogkit-0.0.5
+    paths:
+      - '.github/workflows/deploy-btcy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/deploy/btcy-wp-hogkit-0.0.5'
+    runs-on: ubuntu-latest
+    environment: development
+    timeout-minutes: 10
+    steps:
+      - name: Checkout deployment workflow
+        uses: actions/checkout@v4
+
+      - name: Checkout WP HogKit 0.0.5 source
+        uses: actions/checkout@v4
+        with:
+          ref: hk-02.1-analytics-foundation
+          path: source
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build allowlisted plugin ZIP
+        run: python source/scripts/package.py --output "$RUNNER_TEMP/wp-hogkit-0.0.5.zip"
+
+      - name: Upload and activate WP HogKit
+        shell: bash
+        env:
+          WP_SITE_URL: \${{ vars.WP_SITE_URL }}
+          WP_USERNAME: \${{ secrets.WP_USERNAME }}
+          WP_APPLICATION_PASSWORD: \${{ secrets.WP_APPLICATION_PASSWORD }}
+          HOGKIT_ZIP: \${{ runner.temp }}/wp-hogkit-0.0.5.zip
+        run: python3 .github/scripts/deploy_btcy.py
