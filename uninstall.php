@@ -20,6 +20,11 @@ if ( ! Identifiers::known_schema( get_option( Identifiers::SCHEMA_OPTION, null )
 	return; // Unknown/missing schema: never remove newer or unrecognized data.
 }
 
+// Only the known v1 envelope is owned by this version.
+$wphogkit_connection = get_option( Identifiers::CONNECTION_OPTION, null );
+if ( is_array( $wphogkit_connection ) && isset( $wphogkit_connection['version'] ) && 1 === $wphogkit_connection['version'] ) {
+	delete_option( Identifiers::CONNECTION_OPTION );
+}
 delete_option( Identifiers::SETTINGS_OPTION );
 delete_option( Identifiers::SCHEMA_OPTION );
 delete_metadata( 'user', 0, Identifiers::preference_key(), '', true );

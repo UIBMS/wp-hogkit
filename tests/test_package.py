@@ -31,6 +31,9 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("wp-hogkit/assets/admin/admin.js",names)
                 self.assertIn("wp-hogkit/src/Core/Module/ModuleManager.php",names)
                 self.assertIn("wp-hogkit/src/Core/Module/Catalog.php",names)
+                self.assertIn("wp-hogkit/src/Core/Connection/Connection.php",names)
+                self.assertIn("wp-hogkit/src/Core/Connection/Vault.php",names)
+                self.assertIn("wp-hogkit/src/Admin/ConnectionController.php",names)
                 for name in names:
                     self.assertTrue(name.startswith("wp-hogkit/"))
                     self.assertFalse(any(x in name.split("/") for x in (".github","tests","docs","node_modules","vendor","scripts")))

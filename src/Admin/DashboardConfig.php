@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace WPHogKit\Admin;
 
+use WPHogKit\Core\Connection\Connection;
 use WPHogKit\Core\Module\Catalog;
 use WPHogKit\Core\Module\ModuleManager;
 use WPHogKit\Core\Security\PermissionPolicy;
@@ -42,7 +43,16 @@ final class DashboardConfig {
 			);
 		}
 		if ( 'settings' === $view && PermissionPolicy::can_manage_settings() ) {
-			$config['storage'] = $settings->storage();
+			$config['storage']          = $settings->storage();
+			$config['connection']       = ( new Connection() )->summary( true );
+			$config['connectionAction'] = array(
+				'url'    => admin_url( 'admin-post.php' ),
+				'nonce'  => wp_create_nonce( ConnectionController::ACTION ),
+				'secure' => is_ssl(),
+			);
+			$config['connectionNotice'] = ConnectionController::notice();
+		} elseif ( ( 'overview' === $view && PermissionPolicy::can_manage_settings() ) || ( 'diagnostics' === $view && PermissionPolicy::can_view_diagnostics() ) ) {
+			$config['connection'] = ( new Connection() )->summary();
 		}
 		return $config;
 	}

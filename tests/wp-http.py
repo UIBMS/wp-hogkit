@@ -57,6 +57,20 @@ assert all(product["implementation"] == "planned" and product["intent"] == "disa
 assert "assets/admin/admin.js" in settings
 assert "storage" not in config_of(request("/wp-admin/admin.php?page=wp-hogkit&view=overview"))
 action = "/wp-admin/admin-post.php"
+assert config["connection"]["state"] == "unconfigured" and config["connectionAction"]["secure"] is False
+connection_payload = {"action":"wphogkit_connection", "operation":"connect", "_wpnonce":config["connectionAction"]["nonce"], "region":"eu","project_id":"12345","api_key":"phx_fixture_key_not_real_0123456789"}
+expect_error(action, {**connection_payload,"_wpnonce":"invalid"},403)
+expect_error(action + "?action=wphogkit_connection", None,405)
+expect_error(action + "?_wpnonce=" + urllib.parse.quote(connection_payload["_wpnonce"]), {k:v for k,v in connection_payload.items() if k != "_wpnonce"},403)
+expect_error(action,connection_payload,400) # local HTTP cannot accept API keys
+expect_error(action,{**connection_payload,"operation":"unknown"},400)
+tested = config_of(request(action, {"action":"wphogkit_connection","operation":"test","_wpnonce":connection_payload["_wpnonce"]}))
+assert tested["connectionNotice"] == "missing" and tested["connection"]["state"] == "unconfigured"
+removed = config_of(request(action, {"action":"wphogkit_connection","operation":"disconnect","_wpnonce":connection_payload["_wpnonce"]}))
+assert removed["connectionNotice"] == "removed"
+assert "connectionNotice" in config and config_of(request(url + "&connection_result=saved"))["connectionNotice"] is None
+print("PASS: real connection controller rejects GET, invalid/body-missing nonce, invalid operation and insecure secret submission; safe signed feedback.")
+
 nonce = config["appearanceAction"]["nonce"]
 payload = {"action":"wphogkit_save_appearance", "appearance":"light", "return_view":"settings", "_wpnonce":nonce}
 expect_error(action, {**payload, "_wpnonce":"invalid"}, 403)
@@ -71,7 +85,7 @@ print("PASS: real authorized migration, screen-scoped assets, settings preservat
 # the restricted payload even when requesting those views explicitly.
 login("hogkit-viewer", "viewer-test-only-2026")
 viewer = config_of(request(url))
-assert viewer["view"] == "overview" and "storage" not in viewer
+assert viewer["view"] == "overview" and "storage" not in viewer and "connection" not in viewer and "connectionAction" not in viewer
 assert "settings" not in viewer["links"] and "diagnostics" not in viewer["links"]
 assert viewer["appearance"] == "auto"
 viewer_nonce = viewer["appearanceAction"]["nonce"]
@@ -89,3 +103,7 @@ editor_nonce = json.loads(request(action + "?action=hogkit_ci_appearance_nonce")
 assert editor_nonce
 expect_error(action, {"action":"wphogkit_save_appearance","appearance":"dark","return_view":"overview","_wpnonce":editor_nonce}, 403)
 print("PASS: editor denied even with an independently valid nonce.")
+
+editor_connection_nonce = json.loads(request(action + "?action=hogkit_ci_connection_nonce"))["nonce"]
+expect_error(action, {"action":"wphogkit_connection","operation":"test","_wpnonce":editor_connection_nonce},403)
+print("PASS: editor denied connection action even with an independently valid nonce.")

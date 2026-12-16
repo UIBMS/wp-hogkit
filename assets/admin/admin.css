@@ -60,3 +60,14 @@
 	#wphogkit-root .hk-button, #wphogkit-root select, #wphogkit-root .hk-nav a { min-height:44px; }
 	#wphogkit-root .hk-header-controls { width:100%; }
 }
+#wphogkit-root .hk-fieldset { display:grid; gap:8px; border:0; margin:0; padding:0; min-width:0; }
+#wphogkit-root .hk-fieldset label { font-weight:600; }
+#wphogkit-root .hk-fieldset :is(input,select) { width:100%; min-width:0; min-height:36px; border:1px solid var(--hk-control-border); border-radius:5px; background:var(--hk-surface); color:var(--hk-text); font:inherit; padding:6px 10px; }
+#wphogkit-root .hk-fieldset input:focus-visible { outline:2px solid var(--hk-accent); outline-offset:2px; box-shadow:none; }
+#wphogkit-root .hk-fieldset button { justify-self:start; }
+#wphogkit-root .hk-fieldset:disabled { opacity:.65; }
+#wphogkit-root .hk-connection-actions { display:flex; flex-wrap:wrap; gap:8px; }
+#wphogkit-root .hk-feedback { padding:9px 10px; background:var(--hk-tint); color:var(--hk-text); border:1px solid var(--hk-border); border-radius:5px; }
+@media (max-width:782px) {
+	#wphogkit-root .hk-fieldset :is(input,select) { min-height:44px; }
+}

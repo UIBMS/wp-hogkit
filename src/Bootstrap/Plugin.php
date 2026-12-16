@@ -11,6 +11,7 @@ namespace WPHogKit\Bootstrap;
 
 use WPHogKit\Admin\AdminPage;
 use WPHogKit\Admin\AppearanceController;
+use WPHogKit\Admin\ConnectionController;
 
 final class Plugin {
 	private static bool $booted = false;
@@ -22,5 +23,6 @@ final class Plugin {
 		self::$booted = true;
 		( new AdminPage() )->register();
 		( new AppearanceController() )->register();
+		( new ConnectionController() )->register();
 	}
 }
