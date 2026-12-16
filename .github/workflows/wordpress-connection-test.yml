@@ -1,0 +1,131 @@
+name: WordPress Connection Test
+
+on:
+  push:
+    branches:
+      - wp-connection-test
+    paths:
+      - '.github/workflows/wordpress-connection-test.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/wp-connection-test' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: development
+    timeout-minutes: 3
+    steps:
+      - name: Verify HTTPS, REST authentication and permissions (GET only)
+        shell: bash
+        env:
+          WP_SITE_URL: ${{ vars.WP_SITE_URL }}
+          WP_USERNAME: ${{ secrets.WP_USERNAME }}
+          WP_APPLICATION_PASSWORD: ${{ secrets.WP_APPLICATION_PASSWORD }}
+        run: |
+          set +x
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import ssl
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          class TestFailure(Exception):
+              pass
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          def require(condition, message):
+              if not condition:
+                  raise TestFailure(message)
+
+          def status(label, ok):
+              print(f"{label}: {'PASS' if ok else 'NOT CONFIRMED'}", flush=True)
+
+          def main():
+              site = os.environ.get("WP_SITE_URL", "").strip()
+              username = os.environ.get("WP_USERNAME", "")
+              password = os.environ.get("WP_APPLICATION_PASSWORD", "")
+              for name, value in (("WP_SITE_URL", site), ("WP_USERNAME", username),
+                                  ("WP_APPLICATION_PASSWORD", password)):
+                  require(bool(value.strip()), f"{name} is missing or empty.")
+              status("Required configuration available", True)
+
+              parsed = urllib.parse.urlsplit(site)
+              require(parsed.scheme == "https" and bool(parsed.hostname)
+                      and not parsed.username and not parsed.password
+                      and not parsed.query and not parsed.fragment
+                      and not any(c.isspace() or ord(c) < 32 for c in site),
+                      "WP_SITE_URL must be a canonical HTTPS WordPress base URL.")
+              require(":" not in username and not any(c in username for c in "\r\n")
+                      and not any(c in password for c in "\r\n"),
+                      "Invalid credential format.")
+              # Only the configured HTTPS host is contacted; redirects are refused.
+              base = site.rstrip("/") + "/wp-json/"
+              token = base64.b64encode(f"{username}:{password}".encode()).decode("ascii")
+              opener = urllib.request.build_opener(
+                  NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context())
+              )
+
+              def get(label, path, authenticated=False):
+                  headers = {"Accept": "application/json", "User-Agent": "WP-HogKit-Connection-Test"}
+                  if authenticated:
+                      headers["Authorization"] = "Basic " + token
+                  request = urllib.request.Request(base + path, headers=headers, method="GET")
+                  try:
+                      with opener.open(request, timeout=15) as response:
+                          require(response.status == 200, f"{label}: unexpected HTTP status.")
+                          require(response.headers.get_content_type() == "application/json",
+                                  f"{label}: expected JSON response.")
+                          body = response.read(1048577)
+                          require(len(body) <= 1048576, f"{label}: response exceeded size limit.")
+                          return json.loads(body)
+                  except urllib.error.HTTPError as error:
+                      if 300 <= error.code < 400:
+                          raise TestFailure(f"{label}: redirect refused; check the canonical site URL.")
+                      raise TestFailure(f"{label}: HTTP {error.code}.")
+                  except (urllib.error.URLError, TimeoutError, OSError):
+                      raise TestFailure(f"{label}: network, TLS or timeout failure.")
+                  except (ValueError, UnicodeError):
+                      raise TestFailure(f"{label}: invalid JSON response.")
+
+              index = get("Public REST index", "?_fields=namespaces")
+              require(isinstance(index, dict) and isinstance(index.get("namespaces"), list)
+                      and "wp/v2" in index["namespaces"],
+                      "WordPress REST namespace not found.")
+              status("HTTPS with certificate validation and WordPress REST API", True)
+
+              account = get("Authenticated current user",
+                            "wp/v2/users/me?context=edit&_fields=id,capabilities", True)
+              require(isinstance(account, dict) and type(account.get("id")) is int
+                      and account["id"] > 0, "Authenticated user could not be verified.")
+              status("Application password authentication (current user)", True)
+              caps = account.get("capabilities")
+              require(isinstance(caps, dict), "User capability map unavailable.")
+              for cap in ("manage_options", "activate_plugins", "install_plugins",
+                          "update_plugins", "delete_plugins"):
+                  status("Reported capability " + cap, caps.get(cap) is True)
+
+              plugins = get("Plugin inventory read authorization",
+                            "wp/v2/plugins?context=view&_fields=plugin", True)
+              require(isinstance(plugins, list), "Plugin inventory returned unexpected data.")
+              status("Read access to installed plugin inventory", True)
+              print("PASS: read-only connection test complete. No mutation requests sent.")
+              print("Reported capability flags do not prove that plugin write operations will succeed.")
+
+          try:
+              main()
+          except TestFailure as exc:
+              print("FAIL: " + str(exc), flush=True)
+              raise SystemExit(1)
+          except Exception:
+              # Never print exception details, request objects or response bodies.
+              print("FAIL: unexpected error; details withheld to protect credentials.", flush=True)
+              raise SystemExit(1)
+          PY
