@@ -1,0 +1,75 @@
+name: Check btcy.eu SSH configuration
+
+on:
+  push:
+    branches:
+      - deploy/btcy-wp-hogkit-0.0.8
+    paths:
+      - '.github/workflows/check-btcy-ssh.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/deploy/btcy-wp-hogkit-0.0.8'
+    runs-on: ubuntu-latest
+    environment: 'btcy.eu Site Access'
+    timeout-minutes: 3
+    steps:
+      - name: Check credentials locally without exposing key material
+        shell: bash
+        env:
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          SSH_REMOTE_PATH: ${{ vars.SSH_REMOTE_PATH }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+          SSH_PUBLIC_KEY: ${{ secrets.HOSTING_SSH_PUBLIC_KEY }}
+          SSH_PRIVATE_KEY: ${{ secrets.HOSTING_SSH_PRIVATE_KEY }}
+        run: |
+          set -eu
+          umask 077
+          temp_dir="$(mktemp -d)"
+          trap 'rm -rf "$temp_dir"' EXIT
+          for name in SSH_HOST SSH_PORT SSH_REMOTE_PATH SSH_USERNAME SSH_PUBLIC_KEY SSH_PRIVATE_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "$name: missing"
+              exit 1
+            fi
+            echo "$name: available"
+          done
+          if [[ "$SSH_HOST" != '69.72.248.210' || "$SSH_PORT" != '17177' || "$SSH_REMOTE_PATH" != '/home/eristavi/btcy.eu' ]]; then
+            echo 'Unexpected destination; stopped.'
+            exit 1
+          fi
+          printf '%s\n' "$SSH_PUBLIC_KEY" | tr -d '\r' > "$temp_dir/supplied.pub"
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$temp_dir/private"
+          if ! ssh-keygen -y -P '' -f "$temp_dir/private" > "$temp_dir/derived.pub" 2>/dev/null; then
+            echo 'SSH private key: cannot open without passphrase or unsupported format'
+          elif ! ssh-keygen -lf "$temp_dir/supplied.pub" >/dev/null 2>&1; then
+            echo 'SSH public key: unsupported format'
+          elif diff -q <(awk '{print $1, $2; exit}' "$temp_dir/supplied.pub") <(awk '{print $1, $2; exit}' "$temp_dir/derived.pub") >/dev/null; then
+            echo 'SSH key pair: matches'
+          else
+            echo 'SSH key pair: mismatch'
+          fi
+
+      - name: Check SSH reachability without authentication
+        shell: bash
+        env:
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+        run: |
+          set -eu
+          if [[ "$SSH_HOST" != '69.72.248.210' || "$SSH_PORT" != '17177' ]]; then exit 1; fi
+          umask 077
+          host_keys="$(mktemp)"
+          trap 'rm -f "$host_keys"' EXIT
+          if timeout 20 ssh-keyscan -T 8 -p "$SSH_PORT" "$SSH_HOST" > "$host_keys" 2>/dev/null && [[ -s "$host_keys" ]]; then
+            echo 'SSH reachability: PASS (key exchange response received)'
+            echo 'Authentication not attempted; server host key must be verified independently.'
+          else
+            echo 'SSH reachability: FAIL (no SSH key exchange response)'
+            exit 1
+          fi
