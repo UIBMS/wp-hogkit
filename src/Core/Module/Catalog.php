@@ -1,6 +1,6 @@
 <?php
 /**
- * Shared Product Center catalog. No product implementation is shipped yet.
+ * Shared Product Center catalog; unimplemented products remain planned.
  *
  * @package WPHogKit
  */
@@ -8,6 +8,8 @@
 declare(strict_types=1);
 
 namespace WPHogKit\Core\Module;
+
+use WPHogKit\Analytics\WebAnalyticsModule;
 
 final class Catalog {
 	/** @return array<string,string> */
@@ -25,7 +27,7 @@ final class Catalog {
 	public static function registry(): ModuleRegistry {
 		return new ModuleRegistry(
 			array(
-				new ModuleDescriptor( 'web-analytics', __( 'Web Analytics', 'wp-hogkit' ), __( 'Website traffic and audience reports', 'wp-hogkit' ), 'analytics' ),
+				new ModuleDescriptor( 'web-analytics', __( 'Web Analytics', 'wp-hogkit' ), __( 'Website traffic and audience reports', 'wp-hogkit' ), 'analytics', '0.0.5', ModuleDescriptor::CONTRACT, array(), array( 'web-analytics-report' ), array(), array( 'web-analytics' ) ),
 				new ModuleDescriptor( 'product-analytics', __( 'Product Analytics', 'wp-hogkit' ), __( 'Events, funnels and retention', 'wp-hogkit' ), 'analytics' ),
 				new ModuleDescriptor( 'marketing-analytics', __( 'Marketing Analytics', 'wp-hogkit' ), __( 'Campaign attribution and performance', 'wp-hogkit' ), 'analytics' ),
 				new ModuleDescriptor( 'session-replay', __( 'Session Replay', 'wp-hogkit' ), __( 'Session recordings', 'wp-hogkit' ), 'behavior' ),
@@ -46,6 +48,9 @@ final class Catalog {
 				new ModuleDescriptor( 'ai-observability', __( 'AI Observability', 'wp-hogkit' ), __( 'AI usage and performance', 'wp-hogkit' ), 'ai-and-intelligence' ),
 				new ModuleDescriptor( 'ai-evaluations', __( 'AI Evaluations', 'wp-hogkit' ), __( 'AI quality measurement', 'wp-hogkit' ), 'ai-and-intelligence' ),
 				new ModuleDescriptor( 'inbox', __( 'Inbox', 'wp-hogkit' ), __( 'Recommendations', 'wp-hogkit' ), 'ai-and-intelligence' ),
+			),
+			array(
+				'web-analytics' => static fn(): ModuleInterface => new WebAnalyticsModule(),
 			)
 		);
 	}

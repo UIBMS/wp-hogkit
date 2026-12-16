@@ -4,9 +4,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
 const source = fs.readFileSync(path.join(__dirname, '../assets/admin/admin.js'), 'utf8');
-const links = Object.fromEntries(['overview','products','settings','diagnostics'].map(v=>[v, '/wp-admin/admin.php?page=wp-hogkit&view='+v]));
-const plannedProduct = {id:'web-analytics',name:'Web Analytics',description:'Website traffic and audience reports',group:'analytics',implementation:'planned',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'planned'};
-const config = {productGroups:{analytics:'Analytics'},products:[plannedProduct],enabledCount:0,contract:1,version:'0.0.4',connection:{state:'unconfigured',vaultAvailable:true,canRemove:false,canReplace:true},connectionAction:{url:'/wp-admin/admin-post.php',nonce:'connect-fixture',secure:true},view:'overview',appearance:'auto',links,appearanceAction:{url:'/wp-admin/admin-post.php',nonce:'fixture'},storage:{cache_bytes:2000000,diagnostics_bytes:1000000,history_bytes:50000000}};
+const links = Object.fromEntries(['overview','analytics','products','settings','diagnostics'].map(v=>[v, '/wp-admin/admin.php?page=wp-hogkit&view='+v]));
+const webAnalytics = {id:'web-analytics',name:'Web Analytics',description:'Website traffic and audience reports',group:'analytics',implementation:'installed',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'disabled'};
+const plannedProduct = {id:'product-analytics',name:'Product Analytics',description:'Events, funnels and retention',group:'analytics',implementation:'planned',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'planned'};
+const config = {productGroups:{analytics:'Analytics'},products:[webAnalytics,plannedProduct],enabledCount:0,contract:1,version:'0.0.5',connection:{state:'unconfigured',vaultAvailable:true,canRemove:false,canReplace:true},connectionAction:{url:'/wp-admin/admin-post.php',nonce:'connect-fixture',secure:true},moduleAction:{url:'/wp-admin/admin-post.php',nonce:'module-fixture'},view:'overview',appearance:'auto',links,appearanceAction:{url:'/wp-admin/admin-post.php',nonce:'fixture'},storage:{cache_bytes:2000000,diagnostics_bytes:1000000,history_bytes:50000000}};
 function mount(view, patch={}, raw=undefined) {
 	let tree;
 	const node={dataset:{config:raw === undefined ? JSON.stringify({...config,view,...patch}) : raw}};
@@ -33,10 +34,13 @@ test('overview is inactive and honest',()=>{
 	assert.match(stringify(tree),/Inactive/);
 	assert.doesNotMatch(stringify(tree),/Demo connected/);
 });
-test('catalog lists only planned products and has no activation toggles',()=>{
+test('Product Center distinguishes the first installed product from planned products',()=>{
 	const {tree}=mount('products');
 	assert.match(stringify(tree),/Web Analytics/);
+	assert.match(stringify(tree),/Disabled/);
+	assert.match(stringify(tree),/Product Analytics/);
 	assert.match(stringify(tree),/Planned/);
+	let forms=0;walk(tree,n=>{if(n.type==='form')forms++;});assert.equal(forms,1);
 	let checkbox=0;walk(tree,n=>{if(n.type==='input'&&n.props.type==='checkbox')checkbox++;});assert.equal(checkbox,0);
 });
 test('settings expose approved limits, not operational storage controls',()=>{
@@ -127,7 +131,7 @@ test('appearance form only exists with a valid same-origin action and nonce',()=
 test('connection forms submit only to local admin and never preload an API key',()=>{
 	const {tree}=mount('settings');
 	const s=stringify(tree);
-	assert.match(s,/Verify & save connection/); assert.match(s,/project:read/);
+	assert.match(s,/Verify & save connection/); assert.match(s,/project:read/); assert.match(s,/query:read/);
 	let password, form;
 	walk(tree,n=>{if(n.type==='input'&&n.props.name==='api_key')password=n;if(n.type==='form'&&n.props.className==='hk-connection-form')form=n;});
 	assert.equal(password.props.type,'password');assert.equal(password.props.value,undefined);assert.equal(password.props.defaultValue,undefined);

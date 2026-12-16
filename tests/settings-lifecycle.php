@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 require_once dirname( __DIR__ ) . '/src/Bootstrap/Autoloader.php';
 \WPHogKit\Bootstrap\Autoloader::register();
-define( 'WPHOGKIT_VERSION', '0.0.4' );
+define( 'WPHOGKIT_VERSION', '0.0.5' );
 
 use WPHogKit\Admin\DashboardConfig;
 use WPHogKit\Admin\Navigation;
@@ -152,6 +152,7 @@ $allowed = array( 'manage_options', Identifiers::VIEW_DASHBOARD );
 $config = DashboardConfig::build( $settings, 'settings' );
 check( 'overview' === $config['view'] && ! isset( $config['storage'] ) && ! isset( $config['links']['settings'] ) && ! isset( $config['links']['diagnostics'] ), 'View-only payload does not leak settings' );
 check( isset( $config['appearanceAction']['nonce'] ) && 21 === count( $config['products'] ), 'Own preference and safe catalog available' );
+check( in_array( 'analytics', Navigation::views(), true ), 'Manager receives analytics navigation' );
 $allowed[] = Identifiers::VIEW_DIAGNOSTICS;
 check( 'diagnostics' === Navigation::resolve( 'diagnostics' ) && 'overview' === Navigation::resolve( 'settings' ), 'Independent diagnostics grant' );
 $allowed[] = Identifiers::MANAGE_SETTINGS;

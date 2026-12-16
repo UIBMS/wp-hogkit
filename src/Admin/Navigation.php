@@ -19,6 +19,7 @@ final class Navigation {
 		}
 		$views = array( 'overview', 'products' );
 		if ( PermissionPolicy::can_manage_settings() ) {
+			$views[] = 'analytics';
 			$views[] = 'settings';
 		}
 		if ( PermissionPolicy::can_view_diagnostics() ) {

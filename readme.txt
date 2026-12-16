@@ -3,7 +3,7 @@ Contributors: uibms
 Tags: analytics, posthog, dashboard
 Requires at least: 6.9
 Requires PHP: 8.3
-Stable tag: 0.0.4
+Stable tag: 0.0.5
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,21 +11,24 @@ Independent modular WordPress integration for PostHog. Development foundation on
 
 == Description ==
 
-WP HogKit provides a modular PostHog integration foundation. Version 0.0.4 is a development build. It adds a manual, read-only project access check and secure local connection management. Product modules, visitor collection, SDK, schedules, analytics reports and custom tables remain inactive.
+WP HogKit provides a modular PostHog integration. This development build includes an optional, on-demand Web Analytics report. It reads aggregate visitors, pageviews, sessions, average session duration, bounce rate and daily pageviews from a connected PostHog project. Visitor collection, SDK, schedules, historical analytics storage and custom tables remain inactive.
 
 == External services ==
 
-Only when an administrator explicitly verifies a connection or tests a saved one, the WordPress server sends a scoped API key in an HTTPS Authorization header to the selected PostHog EU or US Cloud API; the project ID is included in the URL. No visitor data, capture events, remote mutations or responses are retained. The API key is encrypted locally and never returned to the browser. The service is independent of UIBMS: https://posthog.com/terms and https://posthog.com/privacy. No UIBMS service or telemetry.
+Only after an administrator explicitly verifies or tests a connection, or presses Load report, the WordPress server sends the scoped API key in an HTTPS Authorization header to the selected PostHog EU or US Cloud API; the project ID is included in the URL. Analytics queries are read-only and return aggregate session metrics for a selected period. Responses are cached locally for up to five minutes within the configured cache limit. No visitor-level records, capture events or remote mutations are used. The API key is encrypted locally and never returned to the browser. The service is independent of UIBMS: https://posthog.com/terms and https://posthog.com/privacy. No UIBMS service or telemetry.
 
 == Connection setup ==
 
-Use HTTPS for WordPress administration and a dedicated PostHog personal or service-account API key limited to the intended project with project:read. The public ingestion token is not a read credential. Choose the correct region and numeric project ID. Verify and save, manually retest or remove the local connection. Removal does not revoke the key in PostHog. OpenSSL AES-256-GCM and unique AUTH_KEY/AUTH_SALT in wp-config.php or a dedicated WPHOGKIT_VAULT_KEY constant (random secret at least 32 characters) are required for encrypted storage. Rotation or loss of the encryption secret requires re-entering the API key. Keep secrets and backups secure. Custom / self-hosted destinations and OAuth are not supported in this batch.
+Use HTTPS for WordPress administration and a dedicated PostHog personal or service-account API key limited to the intended project with project:read. Web Analytics additionally requires query:read. The public ingestion token is not a read credential. Choose the correct region and numeric project ID. Verify and save, manually retest or remove the local connection. Enable Web Analytics in Products, then select a range and explicitly load a report. Removal does not revoke the key in PostHog. OpenSSL AES-256-GCM and unique AUTH_KEY/AUTH_SALT in wp-config.php or a dedicated WPHOGKIT_VAULT_KEY constant (random secret at least 32 characters) are required for encrypted storage. Rotation or loss of the encryption secret requires re-entering the API key. Keep secrets and backups secure. Custom / self-hosted destinations and OAuth are not supported in this batch.
 
 == Installation ==
 
-Install the plugin ZIP in an isolated single-site WordPress installation with WordPress 6.9+ and PHP 8.3+. Activate and open HogKit. Multisite is not supported in this initial foundation. Deactivation retains local settings, encrypted connection and appearance preference. Uninstall on a supported single site removes known foundation settings/preferences, the recognized connection envelope and capabilities. There is no stored analytics history.
+Install the plugin ZIP in a single-site WordPress installation with WordPress 6.9+ and PHP 8.3+. Activate and open HogKit. Multisite is not supported in this foundation. Deactivation retains local settings, encrypted connection, product intent, aggregate cache and appearance preference. Uninstall on a supported single site removes recognized HogKit records and capabilities. Historical analytics storage is not implemented.
 
 == Changelog ==
+
+= 0.0.5 =
+* First modular product implementation: on-demand read-only Web Analytics, aggregate-only bounded cache, explicit product enablement and analytics workspace.
 
 = 0.0.4 =
 * Explicit PostHog Cloud connection with encrypted credential storage, scoped read-only verification, safe feedback, transport limits and tests.

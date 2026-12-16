@@ -53,7 +53,9 @@ assert config["contract"] == 1 and config["view"] == "settings" and config["appe
 assert config["storage"]["cache_bytes"] == 3000000, "Legacy configured quota was reset"
 assert len(config["products"]) == 21 and len(config["productGroups"]) == 6 and config["enabledCount"] == 0
 assert len({product["id"] for product in config["products"]}) == 21
-assert all(product["implementation"] == "planned" and product["intent"] == "disabled" and product["collection"] == "off" and product["adminRuntime"] == "inactive" for product in config["products"])
+assert all(product["intent"] == "disabled" and product["collection"] == "off" and product["adminRuntime"] == "inactive" for product in config["products"])
+assert sum(product["implementation"] == "installed" for product in config["products"]) == 1
+assert next(product for product in config["products"] if product["id"] == "web-analytics")["implementation"] == "installed"
 assert "assets/admin/admin.js" in settings
 assert "storage" not in config_of(request("/wp-admin/admin.php?page=wp-hogkit&view=overview"))
 action = "/wp-admin/admin-post.php"
