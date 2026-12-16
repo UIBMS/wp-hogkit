@@ -13,6 +13,10 @@ final readonly class Profile {
 		'eu' => 'https://eu.posthog.com',
 		'us' => 'https://us.posthog.com',
 	);
+	public const INGESTION_HOSTS = array(
+		'eu' => 'https://eu.i.posthog.com',
+		'us' => 'https://us.i.posthog.com',
+	);
 
 	public function __construct(
 		public string $region,
@@ -35,6 +39,10 @@ final readonly class Profile {
 
 	public function bearer(): string {
 		return $this->key;
+	}
+
+	public function ingestion_host(): string {
+		return self::INGESTION_HOSTS[ $this->region ];
 	}
 
 	/** Prevent accidentally persisting objects that contain plaintext keys. */
