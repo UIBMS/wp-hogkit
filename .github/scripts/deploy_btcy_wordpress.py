@@ -349,7 +349,7 @@ def main():
         require(bool(names) and all(name.startswith("wp-hogkit/") for name in names), "Unexpected package layout.")
         require(PLUGIN_FILE in names, "The package does not contain the WP HogKit entry point.")
         source = archive.read(PLUGIN_FILE).decode("utf-8", "replace")
-        require(re.search(r"^ \* Version: 0\.0\.7$", source, re.MULTILINE) is not None, "Package version is not 0.0.8.")
+        require(re.search(r"^ \* Version: 0\.0\.8$", source, re.MULTILINE) is not None, "Package version is not 0.0.8.")
     print("Package validation: PASS", flush=True)
 
     user_url = urllib.parse.urljoin(base, "wp-json/wp/v2/users/me?context=edit&_fields=id,capabilities")
