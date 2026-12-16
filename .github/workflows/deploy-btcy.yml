@@ -1,5 +1,5 @@
 name: Deploy WP HogKit to btcy.eu
-# Upload with the WordPress admin session and activate through the REST API.
+# Deploy to the supplied WordPress root over FTPS, then activate through REST.
 
 on:
   push:
@@ -41,7 +41,11 @@ jobs:
         env:
           WP_SITE_URL: https://btcy.eu
           WP_USERNAME: ${{ secrets.WP_USERNAME || secrets.UIBMS_WP_USERNAME }}
-          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
           WP_APPLICATION_PASSWORD: ${{ secrets.WP_APPLICATION_PASSWORD || secrets.WP_APP_PASSWORD || secrets.UIBMS_WP_APP_PASSWORD }}
+          FTP_HOST: ${{ secrets.FTP_HOST || vars.FTP_HOST || secrets.FTP_SERVER || vars.FTP_SERVER || secrets.WP_FTP_HOST || vars.WP_FTP_HOST || secrets.UIBMS_FTP_HOST || vars.UIBMS_FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME || secrets.FTP_USER || secrets.WP_FTP_USERNAME || secrets.UIBMS_FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD || secrets.FTP_PASS || secrets.WP_FTP_PASSWORD || secrets.UIBMS_FTP_PASSWORD }}
+          FTP_REMOTE_PATH: /home/eristavi/btcy.eu
+          FTP_PORT: ${{ vars.FTP_PORT || secrets.FTP_PORT }}
           HOGKIT_ZIP: ${{ runner.temp }}/wp-hogkit-0.0.5.zip
         run: python3 .github/scripts/deploy_btcy.py
