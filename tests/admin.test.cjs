@@ -14,6 +14,7 @@ function mount(view, patch={}, raw=undefined) {
 	const element = {
 		createElement(type, props, ...children) {return typeof type==='function' ? type(props||{}) : {type,props:props||{},children:children.flat(Infinity)};},
 		useState(initial){return [initial,()=>{}];},
+		useEffect(){},
 		createRoot(){return {render(value){tree=value;}};}
 	};
 	const wp={element,i18n:{__:s=>s}};
@@ -131,7 +132,7 @@ test('appearance form only exists with a valid same-origin action and nonce',()=
 test('connection forms submit only to local admin and never preload an API key',()=>{
 	const {tree}=mount('settings');
 	const s=stringify(tree);
-	assert.match(s,/Verify & save connection/); assert.match(s,/project:read/); assert.match(s,/query:read/);
+	assert.match(s,/Verify & save connection/); assert.match(s,/project:read/); assert.match(s,/web_analytics:read/);
 	let password, form;
 	walk(tree,n=>{if(n.type==='input'&&n.props.name==='api_key')password=n;if(n.type==='form'&&n.props.className==='hk-connection-form')form=n;});
 	assert.equal(password.props.type,'password');assert.equal(password.props.value,undefined);assert.equal(password.props.defaultValue,undefined);

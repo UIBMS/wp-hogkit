@@ -111,18 +111,18 @@ final class Connection {
 		);
 	}
 
-	/** Execute bundled analytics queries without returning credentials to callers. */
-	public function query( string $hogql ): QueryResponse {
+	/** Read the supported Web Analytics digest without returning credentials to callers. */
+	public function web_analytics_digest( int $days ): AnalyticsResponse {
 		$record = get_option( Identifiers::CONNECTION_OPTION, null );
 		if ( null === $record ) {
-			return QueryResponse::failure( 'not_connected' );
+			return AnalyticsResponse::failure( 'not_connected' );
 		}
 		try {
 			$opened = Vault::open( $record );
 		} catch ( \Throwable $error ) {
-			return QueryResponse::failure( 'connection_locked' );
+			return AnalyticsResponse::failure( 'connection_locked' );
 		}
-		return $this->transport->query( $opened['profile'], $hogql );
+		return $this->transport->web_analytics_digest( $opened['profile'], $days );
 	}
 
 	public function disconnect(): Result {
