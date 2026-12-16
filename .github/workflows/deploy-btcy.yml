@@ -1,0 +1,68 @@
+name: Deploy WP HogKit 0.0.7 to btcy.eu
+
+on:
+  push:
+    branches:
+      - deploy/btcy-wp-hogkit-0.0.7
+    paths:
+      - '.github/workflows/deploy-btcy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wp-hogkit-btcy-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/deploy/btcy-wp-hogkit-0.0.7'
+    runs-on: ubuntu-latest
+    environment: development
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the deployment source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build and verify the 0.0.7 package
+        shell: bash
+        run: |
+          python3 scripts/package.py --output "$RUNNER_TEMP/wp-hogkit-0.0.7.zip"
+          printf '%s  %s\n' ec9f78f80ec8c224eac6781474e4e0fa105c3f34548e336caeb6a4ddf536bb36 "$RUNNER_TEMP/wp-hogkit-0.0.7.zip" | sha256sum --check --status
+          echo "Package integrity: PASS"
+
+      - name: Check deployment credential availability without displaying values
+        shell: bash
+        env:
+          FTP_HOST_SECRET_PRESENT: ${{ secrets.FTP_HOST != '' }}
+          FTP_HOST_VARIABLE_PRESENT: ${{ vars.FTP_HOST != '' }}
+          FTP_USERNAME_SECRET_PRESENT: ${{ secrets.FTP_USERNAME != '' }}
+          FTP_USERNAME_VARIABLE_PRESENT: ${{ vars.FTP_USERNAME != '' }}
+          FTP_PASSWORD_SECRET_PRESENT: ${{ secrets.FTP_PASSWORD != '' }}
+          FTP_PASSWORD_VARIABLE_PRESENT: ${{ vars.FTP_PASSWORD != '' }}
+          FTP_PORT_SECRET_PRESENT: ${{ secrets.FTP_PORT != '' }}
+          FTP_PORT_VARIABLE_PRESENT: ${{ vars.FTP_PORT != '' }}
+          FTP_REMOTE_PATH_SECRET_PRESENT: ${{ secrets.FTP_REMOTE_PATH != '' }}
+          FTP_REMOTE_PATH_VARIABLE_PRESENT: ${{ vars.FTP_REMOTE_PATH != '' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          for name in ("FTP_HOST", "FTP_USERNAME", "FTP_PASSWORD", "FTP_PORT", "FTP_REMOTE_PATH"):
+              secret = os.environ.get(name + "_SECRET_PRESENT", "").lower() == "true"
+              variable = os.environ.get(name + "_VARIABLE_PRESENT", "").lower() == "true"
+              print(f"{name}: secret={'available' if secret else 'not available'}, variable={'available' if variable else 'not available'}")
+          PY
+
+      - name: Upload and verify the existing WP HogKit installation over FTPS
+        shell: bash
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST || vars.FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PORT: ${{ secrets.FTP_PORT || vars.FTP_PORT || '21' }}
+          FTP_REMOTE_PATH: ${{ secrets.FTP_REMOTE_PATH || vars.FTP_REMOTE_PATH || '/home/eristavi/btcy.eu' }}
+          HOGKIT_ZIP: ${{ runner.temp }}/wp-hogkit-0.0.7.zip
+        run: python3 .github/scripts/deploy_btcy.py
