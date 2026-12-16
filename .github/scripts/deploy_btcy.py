@@ -188,6 +188,20 @@ def multipart(fields, zip_path):
     return boundary, b"".join(chunks)
 
 
+
+def classify_upload_rejection(body):
+    text = body.decode("utf-8", "replace").lower()
+    categories = (
+        (("nonce", "link has expired", "are you sure you want to do this"), "WordPress rejected the upload nonce"),
+        (("not allowed to install plugins", "not allowed to access this page", "insufficient permissions"), "WordPress rejected the admin capability check"),
+        (("wordfence", "sucuri", "mod_security", "modsecurity", "cloudflare", "access denied"), "A security filter rejected the upload request"),
+        (("413 request entity", "request entity too large", "file is too large"), "The server rejected the uploaded file size"),
+    )
+    for phrases, description in categories:
+        if any(phrase in text for phrase in phrases):
+            return description
+    return "The server refused the upload; response content was withheld"
+
 def version_tuple(value):
     try:
         return tuple(int(part) for part in value.split("."))
@@ -311,15 +325,23 @@ def main():
     require(form["fields"].get("_wpnonce"), "WordPress upload form did not provide a security nonce.")
     upload_url = urllib.parse.urljoin(final_url, form["action"] or "update.php?action=upload-plugin")
     upload_boundary, upload_body = multipart(form["fields"], zip_path)
+    origin = f"{parsed_site.scheme}://{parsed_site.netloc}"
     status, result_url, _, result_body = perform(
         admin_opener,
         "",
         upload_url,
         method="POST",
         body=upload_body,
-        headers={"Content-Type": f"multipart/form-data; boundary={upload_boundary}"},
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={upload_boundary}",
+            "Referer": final_url,
+            "Origin": origin,
+        },
     )
-    require(status == 200, f"WordPress ZIP upload returned HTTP {status}.")
+    require(
+        status == 200,
+        f"WordPress ZIP upload returned HTTP {status}: {classify_upload_rejection(result_body)}.",
+    )
     require("wp-login.php" not in result_url, "WordPress ended the upload at a login page.")
 
     result_text = result_body.decode("utf-8", "replace")
