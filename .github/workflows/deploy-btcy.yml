@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 
-# Verify existing plugin version before attempting any upload.
+# Use only the WordPress administrator login; verify installed plugin version.
 
 # Package and source integrity verified.
 
@@ -44,11 +44,10 @@ jobs:
           SITE_PRESENT: ${{ vars.WP_SITE != '' }}
           USER_PRESENT: ${{ secrets.WP_USERNAME != '' }}
           ADMIN_PRESENT: ${{ secrets.WP_ADMIN_PASSWORD != '' }}
-          APPLICATION_PRESENT: ${{ secrets.WP_APPLICATION_PASSWORD != '' }}
         run: |
           python3 - <<'PY'
           import os
-          for name, value in (("WP_SITE", "SITE_PRESENT"), ("WP_USERNAME", "USER_PRESENT"), ("WP_ADMIN_PASSWORD", "ADMIN_PRESENT"), ("WP_APPLICATION_PASSWORD", "APPLICATION_PRESENT")):
+          for name, value in (("WP_SITE", "SITE_PRESENT"), ("WP_USERNAME", "USER_PRESENT"), ("WP_ADMIN_PASSWORD", "ADMIN_PRESENT")):
               print(f"{name}: " + ("available" if os.environ.get(value) == "true" else "not available"))
           PY
 
@@ -58,6 +57,5 @@ jobs:
           WP_SITE_URL: ${{ vars.WP_SITE || 'https://btcy.eu' }}
           WP_USERNAME: ${{ secrets.WP_USERNAME }}
           WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
-          WP_APPLICATION_PASSWORD: ${{ secrets.WP_APPLICATION_PASSWORD }}
           HOGKIT_ZIP: ${{ runner.temp }}/wp-hogkit-0.0.8.zip
         run: python3 .github/scripts/deploy_btcy_wordpress.py
