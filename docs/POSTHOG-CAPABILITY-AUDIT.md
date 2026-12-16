@@ -226,7 +226,7 @@ All linked PostHog references and instance-provided guidance were consulted on t
 [wpweb]: https://posthog.com/docs/web-analytics/installation/wordpress
 [js]: https://posthog.com/docs/libraries/js/config
 [php]: https://posthog.com/docs/libraries/php
-[consent]: https://posthog.com/docs/web-analytics/data-collection
+[consent]: https://posthog.com/docs/privacy/data-collection
 [webdash]: https://posthog.com/docs/web-analytics/dashboard
 [webapi]: https://posthog.com/docs/web-analytics/surfaces/api
 [productapi]: https://posthog.com/docs/product-analytics/surfaces/api
