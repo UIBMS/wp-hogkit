@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update the existing WP HogKit installation through WordPress admin and verify its version."""
+"""Install or update WP HogKit using the standard WordPress administrator session."""
 import base64
 import html
 import http.cookiejar
@@ -315,14 +315,60 @@ def establish_admin_session(opener, authorization, base, username, password, coo
     )
     print("WordPress admin session: PASS", flush=True)
 
+class PluginInventoryParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.rows = []
+        self.current = None
+        self.inventory = False
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "table" and "plugins" in values.get("class", "").split():
+            self.inventory = True
+        if tag == "tr" and values.get("data-plugin"):
+            self.current = {
+                "plugin": values["data-plugin"],
+                "status": "active" if "active" in values.get("class", "").split() else "inactive",
+                "text": [],
+            }
+
+    def handle_data(self, data):
+        if self.current is not None:
+            self.current["text"].append(data.strip())
+
+    def handle_endtag(self, tag):
+        if tag == "tr" and self.current is not None:
+            row = self.current
+            row["text"] = " ".join(row["text"])
+            version = re.search(r"\bVersion\s+([0-9]+(?:\.[0-9]+)+)\b", row["text"])
+            row["version"] = version.group(1) if version else None
+            self.rows.append(row)
+            self.current = None
+
+
+def admin_inventory(opener, base):
+    url = urllib.parse.urljoin(base, "wp-admin/plugins.php?plugin_status=all")
+    status, final_url, _, page = perform(opener, "", url)
+    require(status == 200 and "wp-login.php" not in final_url, f"WordPress Installed Plugins page returned HTTP {status} or reauthentication.")
+    parser = PluginInventoryParser()
+    parser.feed(page.decode("utf-8", "replace"))
+    require(parser.inventory and bool(parser.rows), "WordPress did not return a recognizable installed plugins table; no upload was attempted.")
+    existing = next((row for row in parser.rows if row["plugin"] == PLUGIN_FILE), None)
+    if existing is None:
+        require(not any("hogkit" in row["plugin"].lower() or "hogkit" in row["text"].lower() for row in parser.rows), "HogKit is listed under a different plugin path; refusing a duplicate.")
+    else:
+        require("hogkit" in existing["text"].lower() and existing["version"] is not None, "WP HogKit's installed version could not be verified.")
+    return existing
+
+
 def main():
     site = os.environ.get("WP_SITE_URL", "").strip().rstrip("/")
     username = os.environ.get("WP_USERNAME", "")
-    app_password = os.environ.get("WP_APPLICATION_PASSWORD", "")
     admin_password = os.environ.get("WP_ADMIN_PASSWORD", "")
     zip_path = Path(os.environ.get("HOGKIT_ZIP", ""))
 
-    require(bool(site and username and app_password), "Required GitHub Actions credentials are missing.")
+    require(bool(site and username and admin_password), "Required GitHub Actions credentials are missing.")
     parsed_site = urllib.parse.urlsplit(site)
     require(
         parsed_site.scheme == "https"
@@ -335,12 +381,6 @@ def main():
     )
     require(zip_path.is_file(), "The WP HogKit package was not built.")
     allowed_hosts = {"btcy.eu", "www.btcy.eu"}
-    authorization = "Basic " + base64.b64encode(f"{username}:{app_password}".encode("utf-8")).decode("ascii")
-    cookie_jar = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(
-        SameSiteRedirect(allowed_hosts, authorization),
-        urllib.request.HTTPSHandler(context=ssl.create_default_context()),
-    )
     base = site + "/"
 
     with zipfile.ZipFile(zip_path) as archive:
@@ -351,50 +391,30 @@ def main():
         require(re.search(r"^ \* Version: 0\.0\.8$", source, re.MULTILINE) is not None, "Package version is not 0.0.8.")
     print("Package validation: PASS", flush=True)
 
-    user_url = urllib.parse.urljoin(base, "wp-json/wp/v2/users/me?context=edit&_fields=id,capabilities")
-    user = json_request(opener, authorization, user_url)
-    require(isinstance(user, dict) and isinstance(user.get("id"), int), "WordPress did not authenticate the configured user.")
-    capabilities = user.get("capabilities")
-    require(isinstance(capabilities, dict), "WordPress did not report user capabilities.")
-    for capability in ("install_plugins", "update_plugins"):
-        require(capabilities.get(capability) is True, f"WordPress user lacks {capability}.")
-    print("WordPress REST authentication and deployment capabilities: PASS", flush=True)
-
-    plugins_url = urllib.parse.urljoin(base, "wp-json/wp/v2/plugins?context=view&_fields=plugin,status,version,name")
-    plugins = json_request(opener, authorization, plugins_url)
-    require(isinstance(plugins, list), "WordPress returned an unexpected plugin inventory.")
-    existing = next((item for item in plugins if item.get("plugin") in {PLUGIN_FILE, PLUGIN_FILE.removesuffix(".php")}), None)
-    if existing is not None:
-        require("hogkit" in str(existing.get("name", "")).lower(), "A different plugin occupies the WP HogKit path.")
-        if version_tuple(existing.get("version")) > version_tuple(EXPECTED_VERSION):
-            raise DeployFailure("A newer WP HogKit version is already installed; no downgrade was attempted.")
-        initial_status = existing.get("status")
-        if existing.get("version") == EXPECTED_VERSION:
-            print("WP HogKit 0.0.8 is already installed. No overwrite needed.", flush=True)
-            require(initial_status in {"active", "inactive", "network-active"}, "Unknown activation status.")
-            print("Installed WP HogKit activation status: " + initial_status, flush=True)
-            return
-        print("Plugin inventory: existing WP HogKit will be updated.", flush=True)
-    else:
-        require(not any("hogkit" in str(item.get("name", "")).lower() or "hogkit" in str(item.get("plugin", "")).lower() for item in plugins), "HogKit exists under a different plugin path; refusing a duplicate installation.")
-        initial_status = "inactive"
-        print("Plugin inventory: WP HogKit is absent; installing the ZIP without activation.", flush=True)
-
-    require(
-        bool(admin_password),
-        "The WP_ADMIN_PASSWORD secret is unavailable in the selected environment.",
-    )
+    cookie_jar = http.cookiejar.CookieJar()
     admin_opener = urllib.request.build_opener(
         SameSiteRedirect(allowed_hosts, ""),
         urllib.request.HTTPCookieProcessor(cookie_jar),
         urllib.request.HTTPSHandler(context=ssl.create_default_context()),
     )
     establish_admin_session(admin_opener, "", base, username, admin_password, cookie_jar)
+    existing = admin_inventory(admin_opener, base)
+    if existing is not None:
+        print("Installed WP HogKit version before upload: " + existing["version"], flush=True)
+        require(version_tuple(existing["version"]) <= version_tuple(EXPECTED_VERSION), "A newer WP HogKit version is installed; refusing a downgrade.")
+        if existing["version"] == EXPECTED_VERSION:
+            print("WP HogKit 0.0.8 is already installed. No overwrite needed.", flush=True)
+            print("Installed WP HogKit activation status: " + existing["status"], flush=True)
+            return
+        initial_status = existing["status"]
+    else:
+        print("Plugin inventory: HogKit is absent; upload as inactive.", flush=True)
+        initial_status = "inactive"
 
     upload_page_url = urllib.parse.urljoin(base, "wp-admin/plugin-install.php?tab=upload")
     status, final_url, content_type, page = perform(admin_opener, "", upload_page_url)
     require(status == 200, f"WordPress plugin upload screen returned HTTP {status}.")
-    require("wp-login.php" not in final_url, "WordPress did not accept the application password for the upload screen.")
+    require("wp-login.php" not in final_url, "WordPress did not maintain the admin session for the upload screen.")
     page_text = page.decode("utf-8", "replace")
     require('id="loginform"' not in page_text and "name=\"log\"" not in page_text, "WordPress returned a login page.")
     form_parser = UploadFormParser()
@@ -434,13 +454,13 @@ def main():
         require(overwrite_status == 200 and "wp-login.php" not in overwrite_final_url, "WordPress could not complete the HogKit update.")
     print("WordPress plugin ZIP upload: submitted", flush=True)
 
-    plugins = json_request(opener, authorization, plugins_url)
-    installed = next((item for item in plugins if item.get("plugin") in {PLUGIN_FILE, PLUGIN_FILE.removesuffix(".php")}), None)
+    installed = admin_inventory(admin_opener, base)
     require(installed is not None, "WordPress does not report WP HogKit as installed after the upload.")
     require(installed.get("version") == EXPECTED_VERSION, "WordPress did not report the expected 0.0.8 version.")
     print("Installed WP HogKit version: 0.0.8", flush=True)
 
     require(installed.get("status") == initial_status, "The installed plugin activation status changed; manual review is required.")
+    print("Installed WP HogKit activation status: " + installed["status"], flush=True)
     print("WordPress version and unchanged activation status: PASS", flush=True)
 
 
