@@ -51,13 +51,13 @@ final class AnalyticsService {
 	private static function query( string $start, string $end ): string {
 		// Dates are generated in a strict server-side format; no request SQL or values enter HogQL.
 		return "WITH filtered AS (\n" .
-			" SELECT person_id, toDate(\$start_timestamp) AS day, \$pageview_count AS pageviews, \$session_duration AS duration, \$is_bounce AS bounced\n" .
+			" SELECT distinct_id, toDate(\$start_timestamp) AS day, \$pageview_count AS pageviews, \$session_duration AS duration, \$is_bounce AS bounced\n" .
 			" FROM sessions\n" .
 			" WHERE \$start_timestamp >= toDateTime('" . $start . "') AND \$start_timestamp < toDateTime('" . $end . "')\n" .
 			")\n" .
-			"SELECT 'total' AS bucket, '' AS day, uniq(person_id) AS visitors, ifNull(sum(pageviews), 0) AS pageviews, count() AS sessions, ifNull(avg(duration), 0) AS duration, if(count() = 0, 0, countIf(bounced) / count()) AS bounce_rate FROM filtered\n" .
+			"SELECT 'total' AS bucket, '' AS day, uniq(distinct_id) AS visitors, ifNull(sum(pageviews), 0) AS pageviews, count() AS sessions, ifNull(avg(duration), 0) AS duration, if(count() = 0, 0, countIf(bounced) / count()) AS bounce_rate FROM filtered\n" .
 			"UNION ALL\n" .
-			"SELECT 'day' AS bucket, toString(day) AS day, uniq(person_id) AS visitors, ifNull(sum(pageviews), 0) AS pageviews, count() AS sessions, ifNull(avg(duration), 0) AS duration, if(count() = 0, 0, countIf(bounced) / count()) AS bounce_rate FROM filtered GROUP BY day ORDER BY bucket, day";
+			"SELECT 'day' AS bucket, toString(day) AS day, uniq(distinct_id) AS visitors, ifNull(sum(pageviews), 0) AS pageviews, count() AS sessions, ifNull(avg(duration), 0) AS duration, if(count() = 0, 0, countIf(bounced) / count()) AS bounce_rate FROM filtered GROUP BY day ORDER BY bucket, day";
 	}
 
 	/** @param list<list<mixed>> $rows @return array<string,mixed>|null */
