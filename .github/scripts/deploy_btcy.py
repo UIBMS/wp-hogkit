@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Upload the allowlisted WP HogKit ZIP through WordPress admin, then activate it."""
+"""Deploy the allowlisted WP HogKit package over FTPS, then activate it through REST."""
 import base64
+import ftplib
+import io
 import html
-import http.cookiejar
 import json
 import os
+import posixpath
 import re
 import ssl
 import sys
@@ -12,8 +14,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from html.parser import HTMLParser
 from pathlib import Path
+from pathlib import PurePosixPath
 
 EXPECTED_VERSION = "0.0.5"
 PLUGIN_FILE = "wp-hogkit/wp-hogkit.php"
@@ -44,81 +46,6 @@ class SameSiteRedirect(urllib.request.HTTPRedirectHandler):
         if new_request is not None and self.authorization:
             new_request.add_unredirected_header("Authorization", self.authorization)
         return new_request
-
-
-class UploadFormParser(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.forms = []
-        self.current = None
-
-    def handle_starttag(self, tag, attrs):
-        values = dict(attrs)
-        if tag == "form" and self.current is None:
-            action = values.get("action", "")
-            if values.get("id") == "plugin-upload" or "upload-plugin" in action:
-                self.current = {"action": action, "fields": {}, "has_plugin_file": False}
-            return
-
-        if self.current is None or tag != "input":
-            return
-
-        name = values.get("name")
-        if not name:
-            return
-
-        field_type = (values.get("type") or "text").lower()
-        if field_type == "file":
-            if name == "pluginzip":
-                self.current["has_plugin_file"] = True
-        elif field_type in {"hidden", "submit"}:
-            self.current["fields"][name] = values.get("value", "")
-
-    def handle_startendtag(self, tag, attrs):
-        self.handle_starttag(tag, attrs)
-        self.handle_endtag(tag)
-
-    def handle_endtag(self, tag):
-        if tag == "form" and self.current is not None:
-            self.forms.append(self.current)
-            self.current = None
-
-
-class WordPressLoginFormParser(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.fields = None
-        self.action = ""
-        self._active = False
-
-    def handle_starttag(self, tag, attrs):
-        values = dict(attrs)
-        if tag == "form" and values.get("id") == "loginform":
-            self._active = True
-            self.action = values.get("action", "")
-            self.fields = {}
-        elif self._active and tag == "input":
-            name = values.get("name")
-            field_type = (values.get("type") or "text").lower()
-            if name and field_type in {"hidden", "submit"}:
-                self.fields[name] = values.get("value", "")
-
-    def handle_endtag(self, tag):
-        if tag == "form" and self._active:
-            self._active = False
-
-
-class OverwriteLinkParser(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.links = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag != "a":
-            return
-        href = dict(attrs).get("href", "")
-        if "action=upload-plugin" in href and "overwrite=update-plugin" in href:
-            self.links.append(href)
 
 
 def response_body(response):
@@ -167,101 +94,96 @@ def json_request(opener, authorization, url, method="GET", body=None):
         raise DeployFailure("WordPress REST endpoint returned invalid JSON.")
 
 
-def multipart(fields, zip_path):
-    boundary = "----WPHogKit" + base64.urlsafe_b64encode(os.urandom(18)).decode("ascii").rstrip("=")
-    chunks = []
-    for name, value in fields.items():
-        safe_name = re.sub(r"[^A-Za-z0-9_.-]", "", name)
-        chunks.append(
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="{safe_name}"\r\n\r\n'
-            f"{value}\r\n".encode("utf-8")
-        )
-
-    chunks.append(
-        f"--{boundary}\r\n"
-        'Content-Disposition: form-data; name="pluginzip"; filename="wp-hogkit-0.0.5.zip"\r\n'
-        "Content-Type: application/zip\r\n\r\n".encode("utf-8")
+def upload_via_ftps(zip_path, host, username, password, remote_path, port):
+    host = host.strip()
+    remote_path = remote_path.strip().rstrip("/")
+    require(
+        bool(host) and not re.search(r"[/\\:@?#\\s]", host),
+        "FTP_HOST must be a hostname without a scheme, path, port, or credentials.",
     )
-    chunks.append(zip_path.read_bytes())
-    chunks.append(f"\r\n--{boundary}--\r\n".encode("ascii"))
-    return boundary, b"".join(chunks)
-
-
-
-
-
-class SafePageSummary(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.capture = None
-        self.ignored = 0
-        self.title = ""
-        self.heading = ""
-        self.text_parts = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag in {"script", "style"}:
-            self.ignored += 1
-        elif tag == "title":
-            self.capture = "title"
-        elif tag in {"h1", "h2"}:
-            self.capture = "heading"
-
-    def handle_endtag(self, tag):
-        if tag in {"script", "style"} and self.ignored:
-            self.ignored -= 1
-        elif tag == "title" and self.capture == "title":
-            self.capture = None
-        elif tag in {"h1", "h2"} and self.capture == "heading":
-            self.capture = None
-
-    def handle_data(self, data):
-        if self.ignored:
-            return
-        value = " ".join(data.split())
-        if not value:
-            return
-        self.text_parts.append(value)
-        if self.capture == "title" and not self.title:
-            self.title = value[:100]
-        elif self.capture == "heading" and not self.heading:
-            self.heading = value[:100]
-
-
-def classify_upload_rejection(body, content_type, result_url):
-    text = body.decode("utf-8", "replace").lower()
-    categories = (
-        (("nonce", "link has expired", "are you sure you want to do this"), "WordPress rejected the upload nonce"),
-        (("not allowed to install plugins", "not allowed to access this page", "insufficient permissions", "do not have permission"), "WordPress rejected the admin capability check"),
-        (("wordfence", "sucuri", "mod_security", "modsecurity", "cloudflare", "access denied", "request blocked", "firewall"), "A security filter rejected the upload request"),
-        (("413 request entity", "request entity too large", "file is too large"), "The server rejected the uploaded file size"),
+    require(
+        bool(re.fullmatch(r"/?[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*", remote_path))
+        and tuple(PurePosixPath(remote_path).parts[-2:]) == ("wp-content", "plugins"),
+        "FTP_REMOTE_PATH must be the remote WordPress wp-content/plugins directory.",
     )
-    for phrases, description in categories:
-        if any(phrase in text for phrase in phrases):
-            return description
-    summary = SafePageSummary()
-    summary.feed(body.decode("utf-8", "replace"))
-    detail = summary.heading or summary.title or "no page title"
-    plain_text = " ".join(summary.text_parts).lower()
-    if "forbidden" in plain_text or "permission to access" in plain_text:
-        return "The web server returned a 403 Forbidden page for the plugin upload endpoint"
-    if "security" in plain_text or "firewall" in plain_text or "request blocked" in plain_text:
-        return "A hosting security rule rejected the plugin upload request"
-    if "not allowed" in plain_text or "insufficient permission" in plain_text:
-        return "WordPress rejected the admin permission for plugin upload"
-    indicators = (
-        "403", "forbidden", "permission", "denied", "access", "security",
-        "blocked", "firewall", "request", "resource", "server", "wordpress",
-        "error", "nonce", "upload",
-    )
-    present = [word for word in indicators if word in plain_text]
-    path = urllib.parse.urlsplit(result_url).path[:160]
-    return (
-        f"Unclassified rejection ({content_type or 'unknown content type'}, "
-        f"{len(body)} response bytes, {detail[:100]}, indicators "
-        f"{','.join(present) or 'none'}, path {path or '/'})"
-    )
+    try:
+        port_number = int(port or "21")
+    except ValueError:
+        raise DeployFailure("FTP_PORT must be a valid port number.")
+    require(1 <= port_number <= 65535, "FTP_PORT must be between 1 and 65535.")
+
+    client = ftplib.FTP_TLS(context=ssl.create_default_context())
+    try:
+        client.connect(host, port_number, timeout=30)
+        client.login(username, password)
+        client.prot_p()
+        home = client.pwd()
+        plugins_path = remote_path if remote_path.startswith("/") else posixpath.join(home, remote_path)
+        client.cwd(plugins_path)
+
+        directory_exists = True
+        try:
+            client.cwd("wp-hogkit")
+        except ftplib.error_perm:
+            directory_exists = False
+            client.mkd("wp-hogkit")
+            client.cwd("wp-hogkit")
+
+        if directory_exists:
+            existing_entry = bytearray()
+            try:
+                client.retrbinary("RETR wp-hogkit.php", existing_entry.extend)
+            except ftplib.all_errors:
+                raise DeployFailure("The remote HogKit directory exists but its plugin identity cannot be verified.")
+            entry_text = existing_entry.decode("utf-8", "replace")
+            plugin_name = re.search(r"^\\s*\\*\\s*Plugin Name:\\s*(.+)$", entry_text, re.MULTILINE)
+            plugin_version = re.search(r"^\\s*\\*\\s*Version:\\s*([0-9.]+)", entry_text, re.MULTILINE)
+            require(
+                plugin_name is not None and "hogkit" in plugin_name.group(1).lower() and plugin_version is not None,
+                "The remote plugin directory does not contain a recognizable WP HogKit entry point.",
+            )
+            require(
+                version_tuple(plugin_version.group(1)) <= version_tuple(EXPECTED_VERSION),
+                "A newer WP HogKit version is already present on the server.",
+            )
+
+        uploaded = 0
+        with zipfile.ZipFile(zip_path) as archive:
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+                parts = PurePosixPath(info.filename).parts
+                require(
+                    len(parts) >= 2
+                    and parts[0] == "wp-hogkit"
+                    and all(re.fullmatch(r"[A-Za-z0-9_.-]+", part) and part not in {".", ".."} for part in parts),
+                    "The package contains an unsafe remote path.",
+                )
+                client.cwd(plugins_path)
+                client.cwd("wp-hogkit")
+                for component in parts[1:-1]:
+                    try:
+                        client.cwd(component)
+                    except ftplib.error_perm:
+                        client.mkd(component)
+                        client.cwd(component)
+                client.storbinary(
+                    "STOR " + parts[-1],
+                    io.BytesIO(archive.read(info)),
+                )
+                uploaded += 1
+        require(uploaded > 0, "The WP HogKit package contains no files.")
+        client.quit()
+        print(f"FTPS upload completed: {uploaded} files", flush=True)
+    except DeployFailure:
+        raise
+    except Exception:
+        raise DeployFailure("The FTPS connection or file transfer failed; server details were withheld.")
+    finally:
+        try:
+            client.close()
+        except Exception:
+            pass
 
 
 def version_tuple(value):
@@ -272,46 +194,11 @@ def version_tuple(value):
 
 
 
-def establish_admin_session(opener, authorization, base, username, password, cookie_jar):
-    login_url = urllib.parse.urljoin(base, "wp-login.php")
-    status, page_url, _, page = perform(opener, authorization, login_url)
-    require(status == 200, f"WordPress login page returned HTTP {status}.")
-    page_text = page.decode("utf-8", "replace")
-    login_form = WordPressLoginFormParser()
-    login_form.feed(page_text)
-    require(login_form.fields is not None, "WordPress did not provide its standard login form.")
-    fields = dict(login_form.fields)
-    fields["log"] = username
-    fields["pwd"] = password
-    fields.setdefault("wp-submit", "Log In")
-    fields.setdefault("redirect_to", urllib.parse.urljoin(base, "wp-admin/"))
-    fields.setdefault("testcookie", "1")
-    body = urllib.parse.urlencode(fields).encode("utf-8")
-    action_url = urllib.parse.urljoin(page_url, login_form.action or "wp-login.php")
-    status, result_url, _, _ = perform(
-        opener,
-        authorization,
-        action_url,
-        method="POST",
-        body=body,
-        headers={
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Referer": page_url,
-        },
-    )
-    require(status == 200, f"WordPress login returned HTTP {status}.")
-    require("wp-login.php" not in result_url, "WordPress rejected the configured admin login.")
-    require(
-        any(cookie.name.startswith("wordpress_logged_in_") for cookie in cookie_jar),
-        "WordPress did not establish an admin session.",
-    )
-    print("WordPress admin session: PASS", flush=True)
 
 def main():
     site = os.environ.get("WP_SITE_URL", "").strip().rstrip("/")
     username = os.environ.get("WP_USERNAME", "")
     app_password = os.environ.get("WP_APPLICATION_PASSWORD", "")
-    admin_password = os.environ.get("WP_ADMIN_PASSWORD", "")
     zip_path = Path(os.environ.get("HOGKIT_ZIP", ""))
 
     require(bool(site and username and app_password), "Required GitHub Actions credentials are missing.")
@@ -328,10 +215,8 @@ def main():
     require(zip_path.is_file(), "The WP HogKit package was not built.")
     allowed_hosts = {"btcy.eu", "www.btcy.eu"}
     authorization = "Basic " + base64.b64encode(f"{username}:{app_password}".encode("utf-8")).decode("ascii")
-    cookie_jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(
         SameSiteRedirect(allowed_hosts, authorization),
-        urllib.request.HTTPCookieProcessor(cookie_jar),
         urllib.request.HTTPSHandler(context=ssl.create_default_context()),
     )
     base = site + "/"
@@ -363,59 +248,23 @@ def main():
             raise DeployFailure("A newer WP HogKit version is already installed; no downgrade was attempted.")
     print("Plugin inventory: PASS", flush=True)
 
+    ftp_host = os.environ.get("FTP_HOST", "").strip()
+    ftp_username = os.environ.get("FTP_USERNAME", "")
+    ftp_password = os.environ.get("FTP_PASSWORD", "")
+    ftp_remote_path = os.environ.get("FTP_REMOTE_PATH", "").strip()
     require(
-        bool(admin_password),
-        "Add the ordinary WordPress login as the WP_ADMIN_PASSWORD secret in the development environment; application passwords authorize REST requests only.",
+        all((ftp_host, ftp_username, ftp_password, ftp_remote_path)),
+        "btcy.eu returns HTTP 403 for WordPress ZIP uploads. Configure FTPS secrets FTP_HOST, FTP_USERNAME, FTP_PASSWORD and variable FTP_REMOTE_PATH.",
     )
-    admin_opener = urllib.request.build_opener(
-        SameSiteRedirect(allowed_hosts, ""),
-        urllib.request.HTTPCookieProcessor(cookie_jar),
-        urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+    upload_via_ftps(
+        zip_path,
+        ftp_host,
+        ftp_username,
+        ftp_password,
+        ftp_remote_path,
+        os.environ.get("FTP_PORT", "21"),
     )
-    establish_admin_session(admin_opener, "", base, username, admin_password, cookie_jar)
 
-    upload_page_url = urllib.parse.urljoin(base, "wp-admin/plugin-install.php?tab=upload")
-    status, final_url, content_type, page = perform(admin_opener, "", upload_page_url)
-    require(status == 200, f"WordPress plugin upload screen returned HTTP {status}.")
-    require("wp-login.php" not in final_url, "WordPress did not accept the application password for the upload screen.")
-    page_text = page.decode("utf-8", "replace")
-    require('id="loginform"' not in page_text and "name=\"log\"" not in page_text, "WordPress returned a login page.")
-    form_parser = UploadFormParser()
-    form_parser.feed(page_text)
-    form = next((item for item in form_parser.forms if item["has_plugin_file"]), None)
-    require(form is not None, "WordPress did not expose its plugin ZIP upload form.")
-    require(form["fields"].get("_wpnonce"), "WordPress upload form did not provide a security nonce.")
-    upload_url = urllib.parse.urljoin(final_url, form["action"] or "update.php?action=upload-plugin")
-    upload_boundary, upload_body = multipart(form["fields"], zip_path)
-    origin = f"{parsed_site.scheme}://{parsed_site.netloc}"
-    status, result_url, upload_content_type, result_body = perform(
-        admin_opener,
-        "",
-        upload_url,
-        method="POST",
-        body=upload_body,
-        headers={
-            "Content-Type": f"multipart/form-data; boundary={upload_boundary}",
-            "Referer": final_url,
-            "Origin": origin,
-        },
-    )
-    require(
-        status == 200,
-        f"WordPress ZIP upload returned HTTP {status}: {classify_upload_rejection(result_body, upload_content_type, result_url)}.",
-    )
-    require("wp-login.php" not in result_url, "WordPress ended the upload at a login page.")
-
-    result_text = result_body.decode("utf-8", "replace")
-    overwrite_parser = OverwriteLinkParser()
-    overwrite_parser.feed(result_text)
-    if overwrite_parser.links:
-        require(existing is not None, "WordPress requested an overwrite but HogKit was not installed before upload.")
-        require(version_tuple(existing.get("version")) <= version_tuple(EXPECTED_VERSION), "Refusing an unsafe plugin overwrite.")
-        overwrite_url = urllib.parse.urljoin(result_url, html.unescape(overwrite_parser.links[0]))
-        overwrite_status, overwrite_final_url, _, _ = perform(admin_opener, "", overwrite_url)
-        require(overwrite_status == 200 and "wp-login.php" not in overwrite_final_url, "WordPress could not complete the HogKit update.")
-    print("WordPress plugin ZIP upload: submitted", flush=True)
 
     plugins = json_request(opener, authorization, plugins_url)
     installed = next((item for item in plugins if item.get("plugin") == PLUGIN_FILE), None)
