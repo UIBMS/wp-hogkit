@@ -195,28 +195,37 @@ class SafePageSummary(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.capture = None
+        self.ignored = 0
         self.title = ""
         self.heading = ""
+        self.text_parts = []
 
     def handle_starttag(self, tag, attrs):
-        if tag == "title":
+        if tag in {"script", "style"}:
+            self.ignored += 1
+        elif tag == "title":
             self.capture = "title"
         elif tag in {"h1", "h2"}:
             self.capture = "heading"
 
     def handle_endtag(self, tag):
-        if tag == "title" and self.capture == "title":
+        if tag in {"script", "style"} and self.ignored:
+            self.ignored -= 1
+        elif tag == "title" and self.capture == "title":
             self.capture = None
         elif tag in {"h1", "h2"} and self.capture == "heading":
             self.capture = None
 
     def handle_data(self, data):
-        if not self.capture:
+        if self.ignored:
             return
         value = " ".join(data.split())
-        if self.capture == "title" and value and not self.title:
+        if not value:
+            return
+        self.text_parts.append(value)
+        if self.capture == "title" and not self.title:
             self.title = value[:100]
-        elif self.capture == "heading" and value and not self.heading:
+        elif self.capture == "heading" and not self.heading:
             self.heading = value[:100]
 
 
@@ -234,10 +243,24 @@ def classify_upload_rejection(body, content_type, result_url):
     summary = SafePageSummary()
     summary.feed(body.decode("utf-8", "replace"))
     detail = summary.heading or summary.title or "no page title"
+    plain_text = " ".join(summary.text_parts).lower()
+    if "forbidden" in plain_text or "permission to access" in plain_text:
+        return "The web server returned a 403 Forbidden page for the plugin upload endpoint"
+    if "security" in plain_text or "firewall" in plain_text or "request blocked" in plain_text:
+        return "A hosting security rule rejected the plugin upload request"
+    if "not allowed" in plain_text or "insufficient permission" in plain_text:
+        return "WordPress rejected the admin permission for plugin upload"
+    indicators = (
+        "403", "forbidden", "permission", "denied", "access", "security",
+        "blocked", "firewall", "request", "resource", "server", "wordpress",
+        "error", "nonce", "upload",
+    )
+    present = [word for word in indicators if word in plain_text]
     path = urllib.parse.urlsplit(result_url).path[:160]
     return (
         f"Unclassified rejection ({content_type or 'unknown content type'}, "
-        f"{len(body)} response bytes, {detail[:100]}, path {path or '/'})"
+        f"{len(body)} response bytes, {detail[:100]}, indicators "
+        f"{','.join(present) or 'none'}, path {path or '/'})"
     )
 
 
