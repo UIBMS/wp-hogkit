@@ -27,7 +27,12 @@ final class ModuleController {
 		if ( ! in_array( $operation, array( 'enable', 'disable' ), true ) ) {
 			wp_die( esc_html__( 'Invalid product action.', 'wp-hogkit' ), '', array( 'response' => 400 ) );
 		}
-		if ( ! ModuleSettings::set_web_analytics( 'enable' === $operation ) ) {
+		try {
+			$saved = ModuleSettings::set_web_analytics( 'enable' === $operation );
+		} catch ( \Throwable $error ) {
+			$saved = false;
+		}
+		if ( ! $saved ) {
 			wp_die( esc_html__( 'WP HogKit could not save the product setting.', 'wp-hogkit' ), '', array( 'response' => 503 ) );
 		}
 		wp_safe_redirect( Navigation::url( 'products' ), 303 );

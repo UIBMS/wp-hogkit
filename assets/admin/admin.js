@@ -84,7 +84,7 @@
 		return { ...state, vaultAvailable: value.vaultAvailable, canRemove: value.canRemove, canReplace: value.canReplace };
 	}
 	function normalizeConfig(raw) {
-		if (!isRecord(raw) || raw.contract !== 1 || !isText(raw.version) || !isRecord(raw.links)) return null;
+		if (!isRecord(raw) || raw.contract !== 1 || !isText(raw.version) || !isRecord(raw.links) || typeof raw.moduleSettingsAvailable !== 'boolean') return null;
 		const links = Object.create(null);
 		for (const key of Object.keys(views)) {
 			if (Object.hasOwn(raw.links, key)) {
@@ -118,11 +118,11 @@
 		}
 		let analytics = null;
 		if (current === 'analytics' && isRecord(raw.analytics) && typeof raw.analytics.enabled === 'boolean' &&
-			['saved', 'unconfigured', 'locked'].includes(raw.analytics.connectionState) && isText(raw.analytics.nonce)) {
+			typeof raw.analytics.moduleSettingsAvailable === 'boolean' && ['saved', 'unconfigured', 'locked'].includes(raw.analytics.connectionState) && isText(raw.analytics.nonce)) {
 			const url = localUrl(raw.analytics.action);
-			if (url) analytics = { enabled: raw.analytics.enabled, connectionState: raw.analytics.connectionState, action: url, nonce: raw.analytics.nonce };
+			if (url) analytics = { enabled: raw.analytics.enabled, moduleSettingsAvailable: raw.analytics.moduleSettingsAvailable, connectionState: raw.analytics.connectionState, action: url, nonce: raw.analytics.nonce };
 		}
-		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage, connection: normalizeConnection(raw, current), connectionAction, connectionNotice, moduleAction, analytics };
+		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage, connection: normalizeConnection(raw, current), connectionAction, connectionNotice, moduleAction, analytics, moduleSettingsAvailable: raw.moduleSettingsAvailable };
 	}
 	let config;
 	try {
@@ -138,6 +138,7 @@
 	const enabledCount = config.catalog?.count ?? null;
 	const current = config.current;
 	const productLabel = (product) => {
+		if (product.id === 'web-analytics' && !config.moduleSettingsAvailable) return __('Unavailable', 'wp-hogkit');
 		if (product.implementation === 'planned') return __('Planned', 'wp-hogkit');
 		if (product.implementation !== 'installed') return __('Unavailable', 'wp-hogkit');
 		if (product.intent !== 'enabled') return __('Disabled', 'wp-hogkit');
@@ -162,6 +163,7 @@
 	function catalog() {
 		return h('div', null,
 			pageTitle(views.products, __('Browse PostHog integrations and their local availability.', 'wp-hogkit')),
+			!config.moduleSettingsAvailable ? h('p', { className: 'hk-feedback', role: 'alert' }, __('Product settings could not be read. No activation controls are available.', 'wp-hogkit')) : null,
 			groups.length === 0 ? h('p', null, __('Product catalog unavailable.', 'wp-hogkit')) : h('div', { className: 'hk-catalog' }, groups.map(group => h('section', { className: 'hk-product-group', key: group.id },
 				h('h2', null, group.label),
 				group.products.map(product => h('div', { className: 'hk-product-row', key: product.id },
@@ -191,7 +193,7 @@
 				section(__('Core status', 'wp-hogkit'), h('div', null,
 					status(__('Foundation', 'wp-hogkit'), __('Installed', 'wp-hogkit')),
 					status(__('PostHog connection', 'wp-hogkit'), connectionLabel()),
-					status(__('Web Analytics', 'wp-hogkit'), groups.flatMap(group => group.products).find(product => product.id === 'web-analytics')?.intent === 'enabled' ? __('Enabled', 'wp-hogkit') : __('Disabled', 'wp-hogkit')),
+					status(__('Web Analytics', 'wp-hogkit'), !config.moduleSettingsAvailable ? __('Unavailable', 'wp-hogkit') : groups.flatMap(group => group.products).find(product => product.id === 'web-analytics')?.intent === 'enabled' ? __('Enabled', 'wp-hogkit') : __('Disabled', 'wp-hogkit')),
 					status(__('Enabled products', 'wp-hogkit'), enabledCount === null ? __('Unavailable', 'wp-hogkit') : String(enabledCount)),
 					status(__('Visitor tracking', 'wp-hogkit'), __('Inactive', 'wp-hogkit'))
 				))
@@ -337,6 +339,7 @@
 			}).finally(() => setLoading(false));
 		};
 		if (!analytics) return h('div', null, pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')), h('p', { role: 'status' }, __('Analytics configuration unavailable.', 'wp-hogkit')));
+		if (!analytics.moduleSettingsAvailable) return h('div', null, pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')), h('p', { className: 'hk-feedback', role: 'alert' }, __('Product settings could not be read. No report was requested.', 'wp-hogkit')));
 		if (!analytics.enabled) return h('div', null,
 			pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')),
 			section(__('Web Analytics is disabled', 'wp-hogkit'), h('div', { className: 'hk-stack' },
@@ -365,7 +368,7 @@
 			section(__('Traffic overview', 'wp-hogkit'), h('div', { className: 'hk-stack' },
 				h('div', { className: 'hk-analytics-toolbar' },
 					h('label', { htmlFor: 'hk-analytics-range' }, __('Reporting period', 'wp-hogkit')),
-					h('select', { id: 'hk-analytics-range', value: days, onChange: event => setDays(event.target.value) },
+				h('select', { id: 'hk-analytics-range', value: days, onChange: event => { setDays(event.target.value); setReport(null); setError(''); } },
 						h('option', { value: '7' }, __('Last 7 days', 'wp-hogkit')),
 						h('option', { value: '30' }, __('Last 30 days', 'wp-hogkit')),
 						h('option', { value: '90' }, __('Last 90 days', 'wp-hogkit'))
@@ -377,11 +380,13 @@
 				metrics ? h('div', { className: 'hk-metric-grid' }, metricCards.map(([label, value]) => h('div', { className: 'hk-metric-card', key: label }, h('span', { className: 'hk-muted' }, label), h('strong', null, value)))) : null
 			)),
 			report ? section(__('Pageviews by day', 'wp-hogkit'), h('div', { className: 'hk-chart', role: 'img', 'aria-label': __('Daily pageviews for the selected period', 'wp-hogkit') },
-				report.series.map(point => {
+				report.series.map((point, index) => {
 					const height = maxViews > 0 ? Math.max(2, (Number(point.pageviews) / maxViews) * 100) : 2;
+					const tickEvery = Math.max(1, Math.ceil(report.series.length / 10));
+					const label = index % tickEvery === 0 || index === report.series.length - 1 ? point.date.slice(5) : '';
 					return h('div', { className: 'hk-chart-column', key: point.date, title: point.date + ': ' + Number(point.pageviews).toLocaleString() + ' pageviews' },
 						h('div', { className: 'hk-chart-bar', style: { height: height + '%' } }),
-						h('span', { className: 'hk-chart-label' }, point.date.slice(5))
+						h('span', { className: 'hk-chart-label' }, label)
 					);
 				})
 			)) : null
