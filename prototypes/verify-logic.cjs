@@ -1,0 +1,25 @@
+const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs');
+const html=fs.readFileSync(require('node:path').join(__dirname,'hogkit-dashboard.html'),'utf-8'), script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const nodes=new Map(), listeners={}, media={matches:false,addEventListener(type,fn){this.callback=fn}};
+const storage={};
+function node(id){if(!nodes.has(id))nodes.set(id,{dataset:{},innerHTML:'',value:'',className:'',textContent:'',disabled:false,hidden:false,focus(){},showModal(){this.open=true},close(){this.open=false},addEventListener(t,fn){listeners[id+':'+t]=fn;}});return nodes.get(id);}
+const document={querySelector:s=>node(s),querySelectorAll:s=>[],documentElement:{dataset:{}},addEventListener:(t,fn)=>listeners[t]=fn,getElementById:s=>node('#'+s)};
+const ctx=vm.createContext({document,localStorage:{getItem:k=>storage[k]||null,setItem:(k,v)=>storage[k]=v},matchMedia:()=>media,getComputedStyle:()=>({getPropertyValue:()=>''}),setTimeout:()=>0,clearTimeout(){}});
+vm.runInContext(script,ctx);
+const run=s=>vm.runInContext(s,ctx);
+assert.match(node('#main').innerHTML,/Overview/);assert.match(node('#main').innerHTML,/5,842/);
+run('state.period="30";render()');assert.match(node('#main').innerHTML,/24,851/);
+run('state.theme="dark";applyTheme()');assert.equal(document.documentElement.dataset.theme,'dark');
+run('state.theme="auto";applyTheme()');assert.equal(document.documentElement.dataset.theme,'light');media.matches=true;media.callback();assert.equal(document.documentElement.dataset.theme,'dark');
+run('navigate("products");state.search="heatmap";render()');assert.match(node('#main').innerHTML,/Heatmaps/);assert.doesNotMatch(node('#main').innerHTML,/Product Analytics/);
+run('state.search="";state.filter="enabled";render()');assert.match(node('#main').innerHTML,/Web Analytics/);assert.doesNotMatch(node('#main').innerHTML,/Heatmaps/);
+run('navigate("web","audience")');assert.match(node('#main').innerHTML,/Devices/);
+run('navigate("web","configuration")');assert.match(node('#main').innerHTML,/Web Vitals/);
+run('state.enabled=false;navigate("overview")');assert.match(node('#main').innerHTML,/No products enabled/);assert.equal(node('#productPicker').disabled,true);
+run('state.enabled=true;state.connected=false;render()');assert.match(node('#main').innerHTML,/Connect a PostHog project/);
+run('state.connected=true;openWidgets();draft.find(w=>w.id==="activity").enabled=false;state.widgets=draft;persist();render()');assert.doesNotMatch(node('#main').innerHTML,/data-chart="activity"/);
+run('state.widgets.forEach(w=>w.enabled=false);render()');assert.match(node('#main').innerHTML,/No widgets selected/);
+assert.match(storage['hogkit-prototype-v1'],/"period":"30"/);
+assert.match(storage['hogkit-prototype-v1'],/"id":"activity","enabled":false/);
+run('navigate("diagnostics")');assert.match(node('#main').innerHTML,/Never active in prototype/);
+console.log("PASS: mock DOM logic (themes, filters, date ranges, workspace tabs, states, widget visibility, persistence and diagnostics). No real-browser rendering verified.");
