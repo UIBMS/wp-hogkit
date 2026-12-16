@@ -36,15 +36,12 @@ jobs:
       - name: Build allowlisted plugin ZIP
         run: python source/scripts/package.py --output "$RUNNER_TEMP/wp-hogkit-0.0.5.zip"
 
-      - name: Upload and activate WP HogKit
+      - name: Upload WP HogKit files (activation left to site owner)
         shell: bash
         env:
-          WP_SITE_URL: https://btcy.eu
-          WP_USERNAME: ${{ secrets.WP_USERNAME || secrets.UIBMS_WP_USERNAME }}
-          WP_APPLICATION_PASSWORD: ${{ secrets.WP_APPLICATION_PASSWORD || secrets.WP_APP_PASSWORD || secrets.UIBMS_WP_APP_PASSWORD }}
-          FTP_HOST: ${{ secrets.FTP_HOST || vars.FTP_HOST || secrets.FTP_SERVER || vars.FTP_SERVER || secrets.WP_FTP_HOST || vars.WP_FTP_HOST || secrets.UIBMS_FTP_HOST || vars.UIBMS_FTP_HOST }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME || secrets.FTP_USER || secrets.WP_FTP_USERNAME || secrets.UIBMS_FTP_USERNAME }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD || secrets.FTP_PASS || secrets.WP_FTP_PASSWORD || secrets.UIBMS_FTP_PASSWORD }}
+          FTP_HOST: ${{ secrets.FTP_HOST || vars.FTP_HOST || secrets.FTP_SERVER || vars.FTP_SERVER || secrets.FTP_HOSTNAME || vars.FTP_HOSTNAME || secrets.WP_FTP_HOST || vars.WP_FTP_HOST || secrets.UIBMS_FTP_HOST || vars.UIBMS_FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME || vars.FTP_USERNAME || secrets.FTP_USER || vars.FTP_USER || secrets.FTP_LOGIN || secrets.FTP_ACCOUNT || secrets.WP_FTP_USERNAME || secrets.UIBMS_FTP_USERNAME || secrets.CPANEL_USERNAME || secrets.CPANEL_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD || secrets.FTP_PASS || secrets.FTP_PASSWD || secrets.FTP_SECRET || secrets.WP_FTP_PASSWORD || secrets.UIBMS_FTP_PASSWORD || secrets.CPANEL_PASSWORD }}
           FTP_REMOTE_PATH: /home/eristavi/btcy.eu
           FTP_PORT: ${{ vars.FTP_PORT || secrets.FTP_PORT }}
           HOGKIT_ZIP: ${{ runner.temp }}/wp-hogkit-0.0.5.zip
