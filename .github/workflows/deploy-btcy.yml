@@ -11,6 +11,8 @@ on:
 permissions:
   contents: read
 
+# Verify existing plugin version before attempting any upload.
+
 # Package and source integrity verified.
 
 concurrency:
