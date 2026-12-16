@@ -53,8 +53,10 @@
 	}
 	const connectionStates = ['unconfigured', 'saved', 'locked'];
 	const noticeLabels = {
-		saved: __('PostHog project access verified. Connection saved.', 'wp-hogkit'),
-		verified: __('The saved connection passed the read-only project access check.', 'wp-hogkit'),
+		saved: __('Project access verified. The server key is saved and the public tracking token is synchronized. Enable Web Analytics in Products to start tracking.', 'wp-hogkit'),
+		'saved-tracking-unavailable': __('Connection saved, but HogKit could not retrieve the public tracking token. Use Test & sync tracking to retry.', 'wp-hogkit'),
+		verified: __('Connection verified and the public tracking token synchronized.', 'wp-hogkit'),
+		'verified-tracking-unavailable': __('Connection verified, but HogKit could not retrieve the public tracking token. Check project:read access and retry.', 'wp-hogkit'),
 		removed: __('Local connection removed. Revoke the API key in PostHog if it is no longer needed.', 'wp-hogkit'),
 		missing: __('No saved connection to test.', 'wp-hogkit'),
 		invalid: __('Enter a valid region, numeric project ID and scoped server API key.', 'wp-hogkit'),
@@ -78,8 +80,8 @@
 		if (![value.vaultAvailable, value.canRemove, value.canReplace].every(v => typeof v === 'boolean')) return null;
 		if (value.state === 'saved') {
 			if (!['eu','us'].includes(value.region) || typeof value.projectId !== 'string' || !/^[1-9][0-9]{0,15}$/.test(value.projectId) ||
-				typeof value.verifiedAt !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value.verifiedAt)) return null;
-			Object.assign(state, { region: value.region, projectId: value.projectId, verifiedAt: value.verifiedAt });
+				typeof value.verifiedAt !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value.verifiedAt) || typeof value.trackingReady !== 'boolean') return null;
+			Object.assign(state, { region: value.region, projectId: value.projectId, verifiedAt: value.verifiedAt, trackingReady: value.trackingReady });
 		}
 		return { ...state, vaultAvailable: value.vaultAvailable, canRemove: value.canRemove, canReplace: value.canReplace };
 	}
@@ -111,6 +113,10 @@
 			if (url) connectionAction = { url, nonce: raw.connectionAction.nonce, secure: raw.connectionAction.secure && new URL(url).protocol === 'https:' };
 		}
 		const connectionNotice = current === 'settings' && typeof raw.connectionNotice === 'string' && Object.hasOwn(noticeLabels, raw.connectionNotice) ? raw.connectionNotice : null;
+		let tracking = { enabled: false, ready: false };
+		if (['settings', 'overview'].includes(current) && isRecord(raw.tracking) && typeof raw.tracking.enabled === 'boolean' && typeof raw.tracking.ready === 'boolean') {
+			tracking = { enabled: raw.tracking.enabled, ready: raw.tracking.ready };
+		}
 		let moduleAction = null;
 		if (current === 'products' && isRecord(raw.moduleAction) && isText(raw.moduleAction.nonce)) {
 			const url = localUrl(raw.moduleAction.url);
@@ -122,7 +128,7 @@
 			const url = localUrl(raw.analytics.action);
 			if (url) analytics = { enabled: raw.analytics.enabled, moduleSettingsAvailable: raw.analytics.moduleSettingsAvailable, connectionState: raw.analytics.connectionState, action: url, nonce: raw.analytics.nonce };
 		}
-		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage, connection: normalizeConnection(raw, current), connectionAction, connectionNotice, moduleAction, analytics, moduleSettingsAvailable: raw.moduleSettingsAvailable };
+		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage, connection: normalizeConnection(raw, current), connectionAction, connectionNotice, tracking, moduleAction, analytics, moduleSettingsAvailable: raw.moduleSettingsAvailable };
 	}
 	let config;
 	try {
@@ -187,7 +193,7 @@
 			pageTitle(views.overview, __('Plugin status', 'wp-hogkit')),
 			h('div', { className: 'hk-overview-grid' },
 				section(__('Getting started', 'wp-hogkit'), h('div', { className: 'hk-stack' },
-					h('p', null, __('Connect a PostHog project in Settings. Product integrations remain inactive.', 'wp-hogkit')),
+						h('p', null, __('Connect PostHog in Settings, then enable Web Analytics in Products to collect pageviews and interaction events.', 'wp-hogkit')),
 					h('a', { className: 'hk-button hk-primary', href: config.links.settings || config.links.products }, config.links.settings ? __('Connection settings', 'wp-hogkit') : __('Browse products', 'wp-hogkit'))
 				)),
 				section(__('Core status', 'wp-hogkit'), h('div', null,
@@ -195,7 +201,7 @@
 					status(__('PostHog connection', 'wp-hogkit'), connectionLabel()),
 					status(__('Web Analytics', 'wp-hogkit'), !config.moduleSettingsAvailable ? __('Unavailable', 'wp-hogkit') : groups.flatMap(group => group.products).find(product => product.id === 'web-analytics')?.intent === 'enabled' ? __('Enabled', 'wp-hogkit') : __('Disabled', 'wp-hogkit')),
 					status(__('Enabled products', 'wp-hogkit'), enabledCount === null ? __('Unavailable', 'wp-hogkit') : String(enabledCount)),
-					status(__('Visitor tracking', 'wp-hogkit'), __('Inactive', 'wp-hogkit'))
+					status(__('Visitor tracking', 'wp-hogkit'), !config.moduleSettingsAvailable ? __('Unavailable', 'wp-hogkit') : !config.tracking.enabled ? __('Disabled in Products', 'wp-hogkit') : config.tracking.ready ? __('Active on public pages', 'wp-hogkit') : __('Waiting for tracking setup', 'wp-hogkit'))
 				))
 			)
 		);
@@ -226,7 +232,8 @@
 				status(__('Region', 'wp-hogkit'), c.region === 'eu' ? __('EU Cloud', 'wp-hogkit') : __('US Cloud', 'wp-hogkit')),
 				status(__('Project ID', 'wp-hogkit'), c.projectId),
 				status(__('Verified at setup (UTC)', 'wp-hogkit'), c.verifiedAt),
-				status(__('Server API key', 'wp-hogkit'), __('Stored encrypted', 'wp-hogkit'))
+				status(__('Server API key', 'wp-hogkit'), __('Stored encrypted', 'wp-hogkit')),
+				status(__('Public tracking token', 'wp-hogkit'), c.trackingReady ? __('Synchronized', 'wp-hogkit') : __('Not synchronized', 'wp-hogkit'))
 			) : null,
 			config.connectionNotice ? h('p', { className: 'hk-feedback', role: 'status' }, noticeLabels[config.connectionNotice]) : null,
 			!action.secure ? h('p', { className: 'hk-feedback' }, __('HTTPS is required to enter a server API key.', 'wp-hogkit')) : null,
@@ -243,13 +250,13 @@
 					h('input', { id: 'hk-project-id', name: 'project_id', type: 'text', defaultValue: c.projectId || '', inputMode: 'numeric', pattern: '[1-9][0-9]{0,15}', maxLength: 16, required: true }),
 					h('label', { htmlFor: 'hk-api-key' }, c.state === 'saved' ? __('New server API key', 'wp-hogkit') : __('Server API key', 'wp-hogkit')),
 					h('input', { id: 'hk-api-key', name: 'api_key', type: 'password', autoComplete: 'new-password', minLength: 16, maxLength: 512, required: true, 'aria-describedby': 'hk-api-key-help' }),
-					h('p', { id: 'hk-api-key-help' }, __('Use a personal or service-account API key limited to this project with project:read. Web Analytics also requires query:read. Not a public capture token. HogKit sends a read-only HTTPS request when you verify.', 'wp-hogkit')),
+					h('p', { id: 'hk-api-key-help' }, __('Use a personal or service-account API key limited to this project with project:read and query:read. HogKit uses this private server key for reports and to retrieve your public tracking token automatically. Do not enter the public phc_ token here. The server key is stored encrypted and never sent to visitors.', 'wp-hogkit')),
 					h('button', { type: 'submit', className: 'hk-button hk-primary', disabled: !enabled }, c.state === 'saved' ? __('Verify & replace connection', 'wp-hogkit') : __('Verify & save connection', 'wp-hogkit'))
 				)
 			),
 			c.canRemove || c.state === 'saved' ? h('div', { className: 'hk-connection-actions' },
 				c.state === 'saved' ? h('form', { method: 'post', action: action.url }, connectionFields('test'),
-					h('button', { type: 'submit', className: 'hk-button' }, __('Test saved connection', 'wp-hogkit'))) : null,
+					h('button', { type: 'submit', className: 'hk-button' }, __('Test & sync tracking', 'wp-hogkit'))) : null,
 				c.canRemove ? h('form', { method: 'post', action: action.url }, connectionFields('disconnect'),
 					h('button', { type: 'submit', className: 'hk-button' }, __('Remove local connection', 'wp-hogkit'))) : null
 			) : null
@@ -266,8 +273,8 @@
 			h('div', { className: 'hk-overview-grid' },
 				section(__('Connection', 'wp-hogkit'), connectionPanel()),
 				section(__('Privacy and collection', 'wp-hogkit'), h('div', null,
-					status(__('Collection', 'wp-hogkit'), __('Disabled', 'wp-hogkit')),
-					h('p', null, __('No visitor data is sent or collected by this foundation.', 'wp-hogkit'))
+					status(__('Website tracking', 'wp-hogkit'), !config.tracking.enabled ? __('Disabled in Products', 'wp-hogkit') : config.tracking.ready ? __('Active on public pages', 'wp-hogkit') : __('Waiting for tracking setup', 'wp-hogkit')),
+					h('p', null, !config.tracking.enabled ? __('Enable Web Analytics in Products to add PostHog tracking to public pages.', 'wp-hogkit') : config.tracking.ready ? __('PostHog loads on public pages and captures pageviews and autocapture events while Web Analytics is enabled. Disable Web Analytics in Products to stop new collection.', 'wp-hogkit') : __('Use Test & sync tracking in Connection settings to retrieve the public project token.', 'wp-hogkit'))
 				)),
 				section(__('Data & Storage', 'wp-hogkit'), h('div', null,
 					h('p', { className: 'hk-muted' }, __('Configured limits. Storage controls and tables are not implemented yet.', 'wp-hogkit')),
@@ -300,7 +307,13 @@
 	const analyticsErrors = {
 		forbidden: __('PostHog denied the query. Add the query:read scope to this project API key.', 'wp-hogkit'),
 		unauthorized: __('PostHog rejected the saved API key. Replace it in Settings.', 'wp-hogkit'),
+		not_found: __('PostHog could not find the query endpoint or project. Check the region and project ID.', 'wp-hogkit'),
 		throttled: __('PostHog rate limited the query. Wait briefly, then try again.', 'wp-hogkit'),
+		redirect: __('PostHog redirected the report request. Check the selected region and API endpoint.', 'wp-hogkit'),
+		query_failed: __('PostHog rejected HogKit’s report query. Check the query:read scope and Query API compatibility.', 'wp-hogkit'),
+		remote_error: __('PostHog returned a server error while running the report.', 'wp-hogkit'),
+		invalid_response: __('HogKit could not read PostHog’s analytics result. Try again; if it continues, contact support with the plugin version.', 'wp-hogkit'),
+		wp_response: __('WordPress returned an unreadable report response. Check the site’s PHP or security logs.', 'wp-hogkit'),
 		not_connected: __('Connect a PostHog project in Settings before loading analytics.', 'wp-hogkit'),
 		connection_locked: __('The encrypted connection is unavailable. Review the vault key and reconnect.', 'wp-hogkit'),
 		module_disabled: __('Enable Web Analytics from Products to load reports.', 'wp-hogkit'),
@@ -328,10 +341,13 @@
 			window.fetch(analytics.action, {
 				method: 'POST', credentials: 'same-origin',
 				headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString()
-			}).then(response => response.json().then(payload => ({ response, payload }))).then(({ response, payload }) => {
+			}).then(response => response.json().then(payload => ({ response, payload })).catch(() => { throw new Error(analyticsErrors.wp_response); })).then(({ response, payload }) => {
 				if (!response.ok || !payload || payload.success !== true || !isRecord(payload.data) || !isRecord(payload.data.metrics) || !Array.isArray(payload.data.series)) {
 					const code = payload && isRecord(payload.data) && typeof payload.data.code === 'string' ? payload.data.code : 'default';
-					throw new Error(Object.hasOwn(analyticsErrors, code) ? analyticsErrors[code] : analyticsErrors.default);
+					let message = Object.hasOwn(analyticsErrors, code) ? analyticsErrors[code] : analyticsErrors.default;
+					const httpStatus = payload && isRecord(payload.data) ? Number(payload.data.http_status) : 0;
+					if (Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599) message += ' ' + __('PostHog HTTP status:', 'wp-hogkit') + ' ' + httpStatus + '.';
+					throw new Error(message);
 				}
 				setReport(payload.data);
 			}).catch(reason => {

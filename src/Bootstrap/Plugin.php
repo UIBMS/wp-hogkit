@@ -14,12 +14,17 @@ use WPHogKit\Admin\AppearanceController;
 use WPHogKit\Admin\AnalyticsController;
 use WPHogKit\Admin\ConnectionController;
 use WPHogKit\Admin\ModuleController;
+use WPHogKit\Analytics\FrontendTracking;
 
 final class Plugin {
 	private static bool $booted = false;
 
 	public static function boot(): void {
-		if ( ! is_admin() || is_multisite() ) {
+		if ( is_multisite() ) {
+			return;
+		}
+		if ( ! is_admin() ) {
+			( new FrontendTracking() )->register();
 			return;
 		}
 		( new AnalyticsController() )->register();

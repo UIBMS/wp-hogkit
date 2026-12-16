@@ -52,7 +52,11 @@ final class AnalyticsController {
 				'not_connected' => 409,
 				default => 502,
 			};
-			wp_send_json_error( array( 'code' => $result['code'] ), $status );
+			$error = array( 'code' => $result['code'] );
+			if ( isset( $result['http_status'] ) && $result['http_status'] > 0 ) {
+				$error['http_status'] = $result['http_status'];
+			}
+			wp_send_json_error( $error, $status );
 		}
 		wp_send_json_success( $result['data'] );
 	}

@@ -72,6 +72,10 @@ final class DashboardConfig {
 		if ( 'settings' === $view && PermissionPolicy::can_manage_settings() ) {
 			$config['storage']          = $settings->storage();
 			$config['connection']       = $connection->summary( true );
+			$config['tracking']         = array(
+				'enabled' => isset( $intent['web-analytics'] ),
+				'ready'   => ( $config['connection']['trackingReady'] ?? false ),
+			);
 			$config['connectionAction'] = array(
 				'url'    => admin_url( 'admin-post.php' ),
 				'nonce'  => wp_create_nonce( ConnectionController::ACTION ),
@@ -80,6 +84,12 @@ final class DashboardConfig {
 			$config['connectionNotice'] = ConnectionController::notice();
 		} elseif ( ( 'overview' === $view && PermissionPolicy::can_manage_settings() ) || ( 'diagnostics' === $view && PermissionPolicy::can_view_diagnostics() ) ) {
 			$config['connection'] = $connection->summary();
+			if ( 'overview' === $view && PermissionPolicy::can_manage_settings() ) {
+				$config['tracking'] = array(
+					'enabled' => isset( $intent['web-analytics'] ),
+					'ready'   => ( $connection->summary( true )['trackingReady'] ?? false ),
+				);
+			}
 		}
 		return $config;
 	}

@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: WP HogKit - Toolkit for PostHog
- * Description: Modular WordPress integration for PostHog. Read-only analytics; collection inactive.
- * Version: 0.0.5
+ * Description: Modular WordPress integration for PostHog with optional automatic Web Analytics tracking and reports.
+ * Version: 0.0.8
  * Requires at least: 6.9
  * Requires PHP: 8.3
  * Author: UIBMS
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WPHOGKIT_VERSION', '0.0.5' );
+define( 'WPHOGKIT_VERSION', '0.0.8' );
 define( 'WPHOGKIT_FILE', __FILE__ );
 
 /**
@@ -99,14 +99,14 @@ function wphogkit_environment_notice() {
 register_activation_hook( __FILE__, 'wphogkit_activate' );
 register_deactivation_hook( __FILE__, 'wphogkit_deactivate' );
 
-// No operational hooks, SDK, database reads/writes or assets in ordinary frontend requests.
-// Admin AJAX is loaded to register the explicit, authenticated analytics action.
-if ( is_admin() ) {
-	if ( '' !== wphogkit_environment_issue() ) {
+// The frontend hook checks local module intent and emits the SDK only when
+// Web Analytics is enabled and a verified public project token is available.
+if ( '' !== wphogkit_environment_issue() ) {
+	if ( is_admin() ) {
 		add_action( 'admin_notices', 'wphogkit_environment_notice' );
 		add_action( 'network_admin_notices', 'wphogkit_environment_notice' );
-	} else {
-		wphogkit_load_core();
-		add_action( 'plugins_loaded', array( \WPHogKit\Bootstrap\Plugin::class, 'boot' ) );
 	}
+	return;
 }
+wphogkit_load_core();
+add_action( 'plugins_loaded', array( \WPHogKit\Bootstrap\Plugin::class, 'boot' ) );
