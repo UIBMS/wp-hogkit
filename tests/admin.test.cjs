@@ -5,7 +5,8 @@ const vm = require('node:vm');
 const test = require('node:test');
 const source = fs.readFileSync(path.join(__dirname, '../assets/admin/admin.js'), 'utf8');
 const links = Object.fromEntries(['overview','products','settings','diagnostics'].map(v=>[v, '/wp-admin/admin.php?page=wp-hogkit&view='+v]));
-const config = {version:'0.0.1',view:'overview',appearance:'auto',links,actionUrl:'/wp-admin/admin-post.php',nonce:'fixture',storage:{cache_bytes:2000000,diagnostics_bytes:1000000,history_bytes:50000000}};
+const plannedProduct = {id:'web-analytics',name:'Web Analytics',description:'Website traffic and audience reports',group:'analytics',implementation:'planned',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'planned'};
+const config = {productGroups:{analytics:'Analytics'},products:[plannedProduct],enabledCount:0,version:'0.0.2',view:'overview',appearance:'auto',links,actionUrl:'/wp-admin/admin-post.php',nonce:'fixture',storage:{cache_bytes:2000000,diagnostics_bytes:1000000,history_bytes:50000000}};
 function mount(view, patch={}) {
 	let tree;
 	const node={dataset:{config:JSON.stringify({...config,view,...patch})}};
@@ -59,4 +60,34 @@ test('unpermitted or unknown views fall back to overview',()=>{
 	const {tree}=mount('settings',{links:{overview:links.overview,products:links.products}});
 	assert.match(stringify(tree),/Getting started/);assert.doesNotMatch(stringify(tree),/Data & Storage/);
 	assert.match(stringify(mount('__proto__').tree),/Getting started/);
+});
+
+test('catalog and enabled count are sourced from server metadata',()=>{
+	const custom={...plannedProduct,id:'fixture',name:'Server-only product',implementation:'installed',intent:'enabled',adminRuntime:'blocked',reason:'configuration_incomplete'};
+	const {tree}=mount('products',{products:[custom],enabledCount:1});
+	const s=stringify(tree);
+	assert.match(s,/Server-only product/);
+	assert.match(s,/Setup required/);
+	assert.match(s,/Products enabled/);
+	assert.doesNotMatch(s,/Web Analytics/);
+	assert.doesNotMatch(s,/Admin ready/);
+});
+test('catalog exposes distinct runtime states without activation controls',()=>{
+	const variants=[
+		['disabled','inactive','disabled','Disabled'],
+		['enabled','blocked','dependency_inactive','Dependency unavailable'],
+		['enabled','faulted','module_start_failed','Startup failed'],
+		['enabled','active','ready','Admin ready']
+	];
+	for(const [intent,adminRuntime,reason,label] of variants){
+		const {tree}=mount('products',{products:[{...plannedProduct,implementation:'installed',intent,adminRuntime,reason}]});
+		assert.match(stringify(tree),new RegExp(label));
+		let inputs=0;walk(tree,n=>{if(n.type==='input'&&n.props.type==='checkbox')inputs++;});assert.equal(inputs,0);
+	}
+});
+test('missing catalog and count are unavailable, not fabricated',()=>{
+	const {tree}=mount('products',{products:undefined,productGroups:undefined,enabledCount:undefined});
+	assert.match(stringify(tree),/Product catalog unavailable/);
+	assert.match(stringify(tree),/Product status unavailable/);
+	assert.doesNotMatch(stringify(tree),/No enabled products/);
 });

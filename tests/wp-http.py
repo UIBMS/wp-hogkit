@@ -24,6 +24,9 @@ assert match, "No authenticated HogKit shell"
 config = json.loads(html.unescape(match.group(1)))
 assert config["view"] == "settings" and config["appearance"] == "dark"
 assert config["storage"]["cache_bytes"] == 2000000
+assert len(config["products"]) == 21 and len(config["productGroups"]) == 6 and config["enabledCount"] == 0
+assert len({product["id"] for product in config["products"]}) == 21
+assert all(product["implementation"] == "planned" and product["intent"] == "disabled" and product["collection"] == "off" and product["adminRuntime"] == "inactive" for product in config["products"])
 assert "assets/admin/admin.js" in settings
 ordinary = request(base+"/wp-admin/index.php")
 assert "assets/admin/admin.js" not in ordinary, "HogKit assets on unrelated admin screen"

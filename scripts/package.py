@@ -36,6 +36,6 @@ def package(output: Path) -> str:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=ROOT / "dist/wp-hogkit-0.0.1.zip")
+    parser.add_argument("--output", type=Path, default=ROOT / "dist/wp-hogkit-0.0.2.zip")
     args = parser.parse_args()
     print(package(args.output), args.output)

@@ -7,6 +7,8 @@
 
 namespace WPHogKit\Admin;
 
+use WPHogKit\Core\Module\Catalog;
+use WPHogKit\Core\Module\ModuleManager;
 use WPHogKit\Core\Storage\Preferences;
 use WPHogKit\Core\Storage\Settings;
 
@@ -76,6 +78,14 @@ final class AdminPage {
 			}
 			$links[ $view ] = esc_url_raw( add_query_arg( array( 'page' => 'wp-hogkit', 'view' => $view ), admin_url( 'admin.php' ) ) );
 		}
+		// Product metadata and runtime registration happen only on this authorized screen.
+		// Schema v1 permits only empty local intent; no actual product exists yet.
+		try {
+			$manager = new ModuleManager( Catalog::registry(), Settings::module_intent() );
+			$manager->boot_admin();
+		} catch ( \Throwable $error ) {
+			wp_die( esc_html__( 'WP HogKit could not load its local module registry. No products have been started.', 'wp-hogkit' ), '', array( 'response' => 503 ) );
+		}
 		$config = array(
 			'version'    => WPHOGKIT_VERSION,
 			'view'       => $this->view(),
@@ -84,6 +94,9 @@ final class AdminPage {
 			'actionUrl'  => admin_url( 'admin-post.php' ),
 			'nonce'      => wp_create_nonce( 'wphogkit_save_appearance' ),
 			'storage'    => Settings::defaults()['storage'],
+			'productGroups' => Catalog::groups(),
+			'products'   => $manager->products(),
+			'enabledCount' => $manager->enabled_count(),
 		);
 		?>
 		<div id="wphogkit-root" class="wrap" data-config="<?php echo esc_attr( wp_json_encode( $config ) ); ?>">

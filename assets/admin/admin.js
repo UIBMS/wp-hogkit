@@ -20,41 +20,23 @@
 		settings: __('Settings', 'wp-hogkit'),
 		diagnostics: __('Diagnostics', 'wp-hogkit')
 	};
-	const groups = [
-		[__('Analytics', 'wp-hogkit'), [
-			[__('Web Analytics', 'wp-hogkit'), __('Website traffic and audience reports', 'wp-hogkit')],
-			[__('Product Analytics', 'wp-hogkit'), __('Events, funnels and retention', 'wp-hogkit')],
-			[__('Marketing Analytics', 'wp-hogkit'), __('Campaign attribution and performance', 'wp-hogkit')]
-		]],
-		[__('Behavior', 'wp-hogkit'), [
-			[__('Session Replay', 'wp-hogkit'), __('Session recordings', 'wp-hogkit')],
-			[__('Heatmaps', 'wp-hogkit'), __('Page interactions and scroll depth', 'wp-hogkit')]
-		]],
-		[__('Experience', 'wp-hogkit'), [
-			[__('Feature Flags', 'wp-hogkit'), __('Conditional functionality', 'wp-hogkit')],
-			[__('Experiments', 'wp-hogkit'), __('A/B testing', 'wp-hogkit')],
-			[__('Surveys', 'wp-hogkit'), __('Visitor feedback', 'wp-hogkit')],
-			[__('Support', 'wp-hogkit'), __('Customer conversations', 'wp-hogkit')]
-		]],
-		[__('Observability', 'wp-hogkit'), [
-			[__('Error Tracking', 'wp-hogkit'), __('Browser and server errors', 'wp-hogkit')],
-			[__('Logs', 'wp-hogkit'), __('Application logs', 'wp-hogkit')],
-			[__('Tracing', 'wp-hogkit'), __('Request performance', 'wp-hogkit')],
-			[__('Application Metrics', 'wp-hogkit'), __('Performance measurements', 'wp-hogkit')]
-		]],
-		[__('Data and automation', 'wp-hogkit'), [
-			[__('Workflows', 'wp-hogkit'), __('Communication and automation', 'wp-hogkit')],
-			[__('Data Warehouse', 'wp-hogkit'), __('Data integrations', 'wp-hogkit')],
-			[__('Data Pipelines', 'wp-hogkit'), __('Destinations and transformations', 'wp-hogkit')],
-			[__('Endpoints', 'wp-hogkit'), __('Versioned reporting APIs', 'wp-hogkit')]
-		]],
-		[__('AI and intelligence', 'wp-hogkit'), [
-			[__('Replay Vision', 'wp-hogkit'), __('Session intelligence', 'wp-hogkit')],
-			[__('AI Observability', 'wp-hogkit'), __('AI usage and performance', 'wp-hogkit')],
-			[__('AI Evaluations', 'wp-hogkit'), __('AI quality measurement', 'wp-hogkit')],
-			[__('Inbox', 'wp-hogkit'), __('Recommendations', 'wp-hogkit')]
-		]]
-	];
+	const products = Array.isArray(config.products) ? config.products : [];
+	const groups = Object.entries(config.productGroups || {}).map(([id, label]) => ({
+		id, label, products: products.filter(product => product.group === id)
+	})).filter(group => group.products.length > 0);
+	const enabledCount = Number.isSafeInteger(config.enabledCount) && config.enabledCount >= 0 ? config.enabledCount : null;
+	const productLabel = (product) => {
+		if (product.implementation === 'planned') return __('Planned', 'wp-hogkit');
+		if (product.implementation !== 'installed') return __('Unavailable', 'wp-hogkit');
+		if (product.intent !== 'enabled') return __('Disabled', 'wp-hogkit');
+		switch (product.adminRuntime) {
+			case 'active': return __('Admin ready', 'wp-hogkit');
+			case 'faulted': return __('Startup failed', 'wp-hogkit');
+			case 'blocked': return product.reason === 'configuration_incomplete'
+				? __('Setup required', 'wp-hogkit') : __('Dependency unavailable', 'wp-hogkit');
+			default: return __('Enabled · inactive', 'wp-hogkit');
+		}
+	};
 	const themeValues = ['auto', 'light', 'dark'];
 	const current = config.links && Object.hasOwn(config.links, config.view) && Object.hasOwn(views, config.view) ? config.view : 'overview';
 
@@ -69,12 +51,12 @@
 	}
 	function catalog() {
 		return h('div', null,
-			pageTitle(views.products, __('Product catalog. Integrations are planned, not installed.', 'wp-hogkit')),
-			h('div', { className: 'hk-catalog' }, groups.map(([group, listings]) => h('section', { className: 'hk-product-group', key: group },
-				h('h2', null, group),
-				listings.map(([name, description]) => h('div', { className: 'hk-product-row', key: name },
-					h('div', null, h('h3', null, name), h('p', null, description)),
-					h('span', { className: 'hk-status' }, __('Planned', 'wp-hogkit'))
+			pageTitle(views.products, __('Browse PostHog integrations and their local availability.', 'wp-hogkit')),
+			groups.length === 0 ? h('p', null, __('Product catalog unavailable.', 'wp-hogkit')) : h('div', { className: 'hk-catalog' }, groups.map(group => h('section', { className: 'hk-product-group', key: group.id },
+				h('h2', null, group.label),
+				group.products.map(product => h('div', { className: 'hk-product-row', key: product.id },
+					h('div', null, h('h3', null, product.name), h('p', null, product.description)),
+					h('span', { className: 'hk-status' }, productLabel(product))
 				))
 			)))
 		);
@@ -90,7 +72,7 @@
 				section(__('Core status', 'wp-hogkit'), h('div', null,
 					status(__('Foundation', 'wp-hogkit'), __('Installed', 'wp-hogkit')),
 					status(__('PostHog connection', 'wp-hogkit'), __('Not configured', 'wp-hogkit')),
-					status(__('Enabled products', 'wp-hogkit'), '0'),
+					status(__('Enabled products', 'wp-hogkit'), enabledCount === null ? __('Unavailable', 'wp-hogkit') : String(enabledCount)),
 					status(__('Visitor tracking', 'wp-hogkit'), __('Inactive', 'wp-hogkit'))
 				))
 			)
@@ -125,6 +107,7 @@
 			pageTitle(views.diagnostics, __('Local foundation status; no remote connection tests.', 'wp-hogkit')),
 			section(__('Integration status', 'wp-hogkit'), h('div', null,
 				status(__('Plugin version', 'wp-hogkit'), config.version),
+				status(__('Module engine', 'wp-hogkit'), __('Available', 'wp-hogkit')),
 				status(__('Database schema', 'wp-hogkit'), __('Foundation settings only', 'wp-hogkit')),
 				status(__('PostHog SDK', 'wp-hogkit'), __('Not loaded', 'wp-hogkit')),
 				status(__('Remote requests', 'wp-hogkit'), __('Inactive', 'wp-hogkit')),
@@ -142,7 +125,7 @@
 				h('div', { className: 'hk-header-main' },
 					h('div', { className: 'hk-brand' }, h('span', { className: 'hk-mark', 'aria-hidden': true }, 'HK'), h('strong', null, 'WP HogKit'), h('span', { className: 'hk-version' }, config.version)),
 					h('div', { className: 'hk-header-controls' },
-						h('span', { className: 'hk-status' }, __('No enabled products', 'wp-hogkit')),
+						h('span', { className: 'hk-status' }, enabledCount === 0 ? __('No enabled products', 'wp-hogkit') : enabledCount === null ? __('Product status unavailable', 'wp-hogkit') : __('Products enabled', 'wp-hogkit') + ': ' + enabledCount),
 						h('form', { className: 'hk-appearance', method: 'post', action: config.actionUrl },
 							h('input', { type: 'hidden', name: 'action', value: 'wphogkit_save_appearance' }),
 							h('input', { type: 'hidden', name: '_wpnonce', value: config.nonce }),
