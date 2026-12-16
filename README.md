@@ -13,7 +13,7 @@ The core is developed first, followed by Web Analytics as the first product modu
 - Administration menu: HogKit
 - Developer: UIBMS
 - Intended license: GPL-2.0-or-later
-- Status: planning and specification; no installable plugin yet.
+- Status: development foundation v0.0.1; no production PostHog integrations yet.
 
 ## Project documents
 
@@ -34,3 +34,7 @@ The core is developed first, followed by Web Analytics as the first product modu
 The project is intended for general-purpose WordPress installations. It is not affiliated with or endorsed by PostHog. Product availability depends on the connected PostHog installation, credentials and plan.
 
 No site-specific credentials or deployment destinations belong in this repository. Live website testing is deferred until separately authorized.
+
+## Development foundation
+
+See [HK-01.6 foundation, test and ZIP build details](docs/FOUNDATION-0.0.1.md). This is an isolated development build, with no tracking, credentials, reports, schedules or custom tables.
