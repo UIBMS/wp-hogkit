@@ -19,7 +19,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/deploy/btcy-wp-hogkit-0.0.7'
     runs-on: ubuntu-latest
-    environment: development
+    environment: 'btcy.eu Site Access'
     timeout-minutes: 10
     steps:
       - name: Checkout the deployment source
