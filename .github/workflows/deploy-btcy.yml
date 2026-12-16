@@ -11,6 +11,8 @@ on:
 permissions:
   contents: read
 
+# Strict FTPS certificate check; credentials are not sent if validation fails.
+
 concurrency:
   group: wp-hogkit-btcy-deployment
   cancel-in-progress: false
