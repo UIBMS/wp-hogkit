@@ -25,6 +25,7 @@ final class Connection {
 					$state['region']     = $opened['profile']->region;
 					$state['projectId']  = $opened['profile']->project_id;
 					$state['verifiedAt'] = gmdate( 'Y-m-d H:i:s', $opened['verified_at'] );
+					$state['trackingReady'] = TrackingToken::ready( $opened['profile']->region, $opened['profile']->project_id );
 				}
 			} catch ( \Throwable $error ) {
 				$state = array( 'state' => 'locked' );
@@ -51,11 +52,22 @@ final class Connection {
 		if ( Result::Verified !== $result ) {
 			return $result;
 		}
+		$token = $this->transport->project_token( $profile );
 		try {
 			$sealed = Vault::seal( $profile, time() );
 			// Single native option replacement. A retest never rewrites credentials.
 			update_option( Identifiers::CONNECTION_OPTION, $sealed, false );
-			return get_option( Identifiers::CONNECTION_OPTION, null ) === $sealed ? Result::Saved : Result::StorageFailed;
+			if ( get_option( Identifiers::CONNECTION_OPTION, null ) !== $sealed ) {
+				return Result::StorageFailed;
+			}
+			if ( null !== $token && TrackingToken::save( $profile->region, $profile->project_id, $token ) ) {
+				return Result::Saved;
+			}
+			if ( ! TrackingToken::ready( $profile->region, $profile->project_id ) ) {
+				TrackingToken::clear();
+				return Result::SavedTrackingUnavailable;
+			}
+			return Result::Saved;
 		} catch ( \Throwable $error ) {
 			return Result::StorageFailed;
 		}
@@ -72,7 +84,31 @@ final class Connection {
 		} catch ( \Throwable $error ) {
 			return Result::Locked;
 		}
-		return $this->transport->probe( $opened['profile'] );
+		$result = $this->transport->probe( $opened['profile'] );
+		if ( Result::Verified !== $result ) {
+			return $result;
+		}
+		$profile = $opened['profile'];
+		$token   = $this->transport->project_token( $profile );
+		if ( null !== $token && TrackingToken::save( $profile->region, $profile->project_id, $token ) ) {
+			return Result::Verified;
+		}
+		return TrackingToken::ready( $profile->region, $profile->project_id ) ? Result::Verified : Result::VerifiedTrackingUnavailable;
+	}
+
+	/** @return array{apiHost:string,token:string}|null */
+	public function tracking_configuration(): ?array {
+		$record = get_option( Identifiers::CONNECTION_OPTION, null );
+		try {
+			$profile = Vault::open( $record )['profile'];
+		} catch ( \Throwable $error ) {
+			return null;
+		}
+		$token = TrackingToken::for_project( $profile->region, $profile->project_id );
+		return null === $token ? null : array(
+			'apiHost' => $profile->ingestion_host(),
+			'token'   => $token,
+		);
 	}
 
 	/** Execute bundled analytics queries without returning credentials to callers. */
@@ -92,12 +128,17 @@ final class Connection {
 	public function disconnect(): Result {
 		$record = get_option( Identifiers::CONNECTION_OPTION, null );
 		if ( null === $record ) {
+			TrackingToken::clear();
 			return Result::Removed;
 		}
 		if ( ! Vault::understood( $record ) ) {
 			return Result::Locked;
 		}
 		delete_option( Identifiers::CONNECTION_OPTION );
-		return null === get_option( Identifiers::CONNECTION_OPTION, null ) ? Result::Removed : Result::StorageFailed;
+		if ( null !== get_option( Identifiers::CONNECTION_OPTION, null ) ) {
+			return Result::StorageFailed;
+		}
+		TrackingToken::clear();
+		return Result::Removed;
 	}
 }
