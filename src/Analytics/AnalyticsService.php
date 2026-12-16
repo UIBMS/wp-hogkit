@@ -37,7 +37,7 @@ final class AnalyticsService {
 		$query      = self::query( $start_text, $end_text );
 		$response   = $this->connection->query( $query );
 		if ( ! $response->ok ) {
-			return self::failure( $response->error );
+			return self::failure( $response->error, $response->http_status );
 		}
 		$report = self::normalize( $response->rows, $days, $start_text, $end_text );
 		if ( null === $report ) {
@@ -129,7 +129,7 @@ final class AnalyticsService {
 	}
 
 	/** @return array{ok:false,code:string,data:array{}} */
-	private static function failure( string $code ): array {
-		return array( 'ok' => false, 'code' => $code, 'data' => array() );
+	private static function failure( string $code, int $http_status = 0 ): array {
+		return array( 'ok' => false, 'code' => $code, 'http_status' => $http_status, 'data' => array() );
 	}
 }
