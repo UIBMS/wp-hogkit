@@ -11,6 +11,8 @@ on:
 permissions:
   contents: read
 
+# Package and source integrity verified.
+
 concurrency:
   group: wp-hogkit-btcy-deployment
   cancel-in-progress: false
