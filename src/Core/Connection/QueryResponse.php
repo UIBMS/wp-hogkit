@@ -14,14 +14,15 @@ final readonly class QueryResponse {
 		public bool $ok,
 		public array $rows,
 		public string $error,
+		public int $http_status,
 	) {}
 
 	/** @param list<list<mixed>> $rows */
 	public static function success( array $rows ): self {
-		return new self( true, $rows, '' );
+		return new self( true, $rows, '', 200 );
 	}
 
-	public static function failure( string $code ): self {
-		return new self( false, array(), $code );
+	public static function failure( string $code, int $http_status = 0 ): self {
+		return new self( false, array(), $code, $http_status );
 	}
 }
