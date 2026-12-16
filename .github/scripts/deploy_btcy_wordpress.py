@@ -339,7 +339,6 @@ def main():
     cookie_jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(
         SameSiteRedirect(allowed_hosts, authorization),
-        urllib.request.HTTPCookieProcessor(cookie_jar),
         urllib.request.HTTPSHandler(context=ssl.create_default_context()),
     )
     base = site + "/"
@@ -372,6 +371,8 @@ def main():
         initial_status = existing.get("status")
         if existing.get("version") == EXPECTED_VERSION:
             print("WP HogKit 0.0.8 is already installed. No overwrite needed.", flush=True)
+            require(initial_status in {"active", "inactive", "network-active"}, "Unknown activation status.")
+            print("Installed WP HogKit activation status: " + initial_status, flush=True)
             return
         print("Plugin inventory: existing WP HogKit will be updated.", flush=True)
     else:
