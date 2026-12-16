@@ -27,7 +27,7 @@ final class Catalog {
 	public static function registry(): ModuleRegistry {
 		return new ModuleRegistry(
 			array(
-				new ModuleDescriptor( 'web-analytics', __( 'Web Analytics', 'wp-hogkit' ), __( 'Website traffic and audience reports', 'wp-hogkit' ), 'analytics', '0.0.5', ModuleDescriptor::CONTRACT, array(), array( 'web-analytics-report' ), array(), array( 'web-analytics' ) ),
+				new ModuleDescriptor( 'web-analytics', __( 'Web Analytics', 'wp-hogkit' ), __( 'Website traffic reports and automatic tracking', 'wp-hogkit' ), 'analytics', '0.0.7', ModuleDescriptor::CONTRACT, array(), array( 'web-analytics-report' ), array(), array( 'web-analytics' ) ),
 				new ModuleDescriptor( 'product-analytics', __( 'Product Analytics', 'wp-hogkit' ), __( 'Events, funnels and retention', 'wp-hogkit' ), 'analytics' ),
 				new ModuleDescriptor( 'marketing-analytics', __( 'Marketing Analytics', 'wp-hogkit' ), __( 'Campaign attribution and performance', 'wp-hogkit' ), 'analytics' ),
 				new ModuleDescriptor( 'session-replay', __( 'Session Replay', 'wp-hogkit' ), __( 'Session recordings', 'wp-hogkit' ), 'behavior' ),
