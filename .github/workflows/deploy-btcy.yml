@@ -1,4 +1,5 @@
 name: Deploy WP HogKit to btcy.eu
+# Retry with cookie-authenticated admin ZIP upload.
 
 on:
   push:
