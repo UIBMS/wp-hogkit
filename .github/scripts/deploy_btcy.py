@@ -189,18 +189,57 @@ def multipart(fields, zip_path):
 
 
 
-def classify_upload_rejection(body):
+
+
+class SafePageSummary(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.capture = None
+        self.title = ""
+        self.heading = ""
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "title":
+            self.capture = "title"
+        elif tag in {"h1", "h2"}:
+            self.capture = "heading"
+
+    def handle_endtag(self, tag):
+        if tag == "title" and self.capture == "title":
+            self.capture = None
+        elif tag in {"h1", "h2"} and self.capture == "heading":
+            self.capture = None
+
+    def handle_data(self, data):
+        if not self.capture:
+            return
+        value = " ".join(data.split())
+        if self.capture == "title" and value and not self.title:
+            self.title = value[:100]
+        elif self.capture == "heading" and value and not self.heading:
+            self.heading = value[:100]
+
+
+def classify_upload_rejection(body, content_type, result_url):
     text = body.decode("utf-8", "replace").lower()
     categories = (
         (("nonce", "link has expired", "are you sure you want to do this"), "WordPress rejected the upload nonce"),
-        (("not allowed to install plugins", "not allowed to access this page", "insufficient permissions"), "WordPress rejected the admin capability check"),
-        (("wordfence", "sucuri", "mod_security", "modsecurity", "cloudflare", "access denied"), "A security filter rejected the upload request"),
+        (("not allowed to install plugins", "not allowed to access this page", "insufficient permissions", "do not have permission"), "WordPress rejected the admin capability check"),
+        (("wordfence", "sucuri", "mod_security", "modsecurity", "cloudflare", "access denied", "request blocked", "firewall"), "A security filter rejected the upload request"),
         (("413 request entity", "request entity too large", "file is too large"), "The server rejected the uploaded file size"),
     )
     for phrases, description in categories:
         if any(phrase in text for phrase in phrases):
             return description
-    return "The server refused the upload; response content was withheld"
+    summary = SafePageSummary()
+    summary.feed(body.decode("utf-8", "replace"))
+    detail = summary.heading or summary.title or "no page title"
+    path = urllib.parse.urlsplit(result_url).path[:160]
+    return (
+        f"Unclassified rejection ({content_type or 'unknown content type'}, "
+        f"{len(body)} response bytes, {detail[:100]}, path {path or '/'})"
+    )
+
 
 def version_tuple(value):
     try:
@@ -326,7 +365,7 @@ def main():
     upload_url = urllib.parse.urljoin(final_url, form["action"] or "update.php?action=upload-plugin")
     upload_boundary, upload_body = multipart(form["fields"], zip_path)
     origin = f"{parsed_site.scheme}://{parsed_site.netloc}"
-    status, result_url, _, result_body = perform(
+    status, result_url, upload_content_type, result_body = perform(
         admin_opener,
         "",
         upload_url,
@@ -340,7 +379,7 @@ def main():
     )
     require(
         status == 200,
-        f"WordPress ZIP upload returned HTTP {status}: {classify_upload_rejection(result_body)}.",
+        f"WordPress ZIP upload returned HTTP {status}: {classify_upload_rejection(result_body, upload_content_type, result_url)}.",
     )
     require("wp-login.php" not in result_url, "WordPress ended the upload at a login page.")
 
