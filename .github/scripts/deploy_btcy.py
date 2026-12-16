@@ -2,6 +2,7 @@
 """Upload the allowlisted WP HogKit ZIP through WordPress admin, then activate it."""
 import base64
 import html
+import http.cookiejar
 import json
 import os
 import re
@@ -191,7 +192,7 @@ def main():
     authorization = "Basic " + base64.b64encode(f"{username}:{app_password}".encode("utf-8")).decode("ascii")
     opener = urllib.request.build_opener(
         SameSiteRedirect(allowed_hosts, authorization),
-        urllib.request.HTTPCookieProcessor(),
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
         urllib.request.HTTPSHandler(context=ssl.create_default_context()),
     )
     base = site + "/"
