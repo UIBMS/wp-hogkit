@@ -3,7 +3,6 @@
 import base64
 import ftplib
 import io
-import html
 import json
 import os
 import posixpath
@@ -98,7 +97,7 @@ def upload_via_ftps(zip_path, host, username, password, remote_path, port):
     host = host.strip()
     remote_path = remote_path.strip().rstrip("/")
     require(
-        bool(host) and not re.search(r"[/\\:@?#\\s]", host),
+        bool(host) and not re.search(r"[/\\:@?#\s]", host),
         "FTP_HOST must be a hostname without a scheme, path, port, or credentials.",
     )
     require(
@@ -136,8 +135,8 @@ def upload_via_ftps(zip_path, host, username, password, remote_path, port):
             except ftplib.all_errors:
                 raise DeployFailure("The remote HogKit directory exists but its plugin identity cannot be verified.")
             entry_text = existing_entry.decode("utf-8", "replace")
-            plugin_name = re.search(r"^\\s*\\*\\s*Plugin Name:\\s*(.+)$", entry_text, re.MULTILINE)
-            plugin_version = re.search(r"^\\s*\\*\\s*Version:\\s*([0-9.]+)", entry_text, re.MULTILINE)
+            plugin_name = re.search(r"^\s*\*\s*Plugin Name:\s*(.+)$", entry_text, re.MULTILINE)
+            plugin_version = re.search(r"^\s*\*\s*Version:\s*([0-9.]+)", entry_text, re.MULTILINE)
             require(
                 plugin_name is not None and "hogkit" in plugin_name.group(1).lower() and plugin_version is not None,
                 "The remote plugin directory does not contain a recognizable WP HogKit entry point.",
