@@ -3,7 +3,7 @@ name: HogKit foundation CI
 on:
   pull_request:
   push:
-    branches: [main, 'hk-01.6-*']
+    branches: [main, 'hk-01.6-*', 'hk-01.7*']
   workflow_dispatch:
 
 permissions:
@@ -26,8 +26,8 @@ jobs:
       - run: python3 scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: wp-hogkit-0.0.1-development
-          path: dist/wp-hogkit-0.0.1.zip
+          name: wp-hogkit-0.0.2-development
+          path: dist/wp-hogkit-0.0.2.zip
           if-no-files-found: error
   php-lint:
     runs-on: ubuntu-latest
@@ -42,6 +42,7 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: none
       - run: find wp-hogkit.php uninstall.php src languages tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: php tests/module-engine.php
   wordpress-smoke:
     runs-on: ubuntu-latest
     strategy:
@@ -93,7 +94,7 @@ jobs:
           wp --path="$WP_PATH" user create hogkit-editor editor@example.invalid --role=editor --user_pass=editor-test-only-2026
           mkdir -p "$WP_PATH/wp-content/mu-plugins"
           cp tests/no-external-http.php "$WP_PATH/wp-content/mu-plugins/hogkit-ci-block-network.php"
-          wp --path="$WP_PATH" plugin install "$GITHUB_WORKSPACE/dist/wp-hogkit-0.0.1.zip"
+          wp --path="$WP_PATH" plugin install "$GITHUB_WORKSPACE/dist/wp-hogkit-0.0.2.zip"
           wp --path="$WP_PATH" plugin activate wp-hogkit
           wp --path="$WP_PATH" eval-file "$GITHUB_WORKSPACE/tests/wp-smoke.php"
           php -S 127.0.0.1:8080 -t "$WP_PATH" > "$RUNNER_TEMP/wp-http.log" 2>&1 &
@@ -104,7 +105,7 @@ jobs:
           wp --path="$WP_PATH" plugin deactivate wp-hogkit
           wp --path="$WP_PATH" option get wphogkit_schema_version
           wp --path="$WP_PATH" plugin activate wp-hogkit
-          wp --path="$WP_PATH" eval 'wphogkit_load_core(); $u=get_user_by("login","hogkit-admin"); if ("light" !== WPHogKitCoreStoragePreferences::appearance($u->ID)) { WP_CLI::error("Preference not retained"); }'
+          wp --path="$WP_PATH" eval 'wphogkit_load_core(); $u=get_user_by("login","hogkit-admin"); if ("light" !== \WPHogKit\Core\Storage\Preferences::appearance($u->ID)) { WP_CLI::error("Preference not retained"); }'
           wp --path="$WP_PATH" option add hogkit_ci_unrelated keep
           wp --path="$WP_PATH" plugin uninstall wp-hogkit --deactivate
           wp --path="$WP_PATH" eval 'if (false !== get_option("wphogkit_settings", false) || false !== get_option("wphogkit_schema_version", false) || get_role("administrator")->has_cap("wphogkit_view_dashboard") || "keep" !== get_option("hogkit_ci_unrelated")) { WP_CLI::error("Uninstall failed or affected unrelated data"); } $u=get_user_by("login","hogkit-admin"); if (get_user_meta($u->ID,"wphogkit_preferences_1_1",true)) { WP_CLI::error("Preference not removed"); }'
@@ -119,7 +120,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           python3 scripts/package.py
-          unzip -q dist/wp-hogkit-0.0.1.zip -d dist/unpacked
+          unzip -q dist/wp-hogkit-0.0.2.zip -d dist/unpacked
       - uses: wordpress/plugin-check-action@v1
         with:
           build-dir: './dist/unpacked/wp-hogkit'

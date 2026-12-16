@@ -31,6 +31,18 @@ final class Settings {
 		);
 	}
 
+	/**
+	 * Schema 1 supports only empty module intent. Do not accept modified flags
+	 * until the first product introduces a validated atomic state writer.
+	 */
+	public static function module_intent(): array {
+		$data = get_option( self::OPTION, false );
+		if ( ! self::is_ready() || self::defaults() !== $data ) {
+			throw new \RuntimeException( 'invalid_module_settings' );
+		}
+		return $data['modules'];
+	}
+
 	public static function is_ready(): bool {
 		$schema = get_option( self::SCHEMA_OPTION, false );
 		return ( (string) self::SCHEMA_VERSION === $schema || self::SCHEMA_VERSION === $schema )

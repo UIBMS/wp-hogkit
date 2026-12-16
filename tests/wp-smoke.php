@@ -15,7 +15,7 @@ function hogkit_assert( $condition, $message ) {
 }
 
 hogkit_assert( is_plugin_active( 'wp-hogkit/wp-hogkit.php' ), 'Plugin not active.' );
-hogkit_assert( '0.0.1' === WPHOGKIT_VERSION, 'Wrong version.' );
+hogkit_assert( '0.0.2' === WPHOGKIT_VERSION, 'Wrong version.' );
 hogkit_assert( ! class_exists( 'WPHogKit\\Bootstrap\\Plugin', false ), 'Core loaded outside admin context.' );
 wphogkit_load_core();
 hogkit_assert( \WPHogKit\Core\Storage\Settings::is_ready(), 'Settings missing/malformed.' );
@@ -25,6 +25,12 @@ hogkit_assert( 1000000 === $settings['storage']['diagnostics_bytes'], 'Wrong dia
 hogkit_assert( 50000000 === $settings['storage']['history_bytes'], 'Wrong historical default.' );
 hogkit_assert( false === $settings['storage']['history_enabled'] && false === $settings['storage']['scheduled_sync'], 'History/jobs unexpectedly enabled.' );
 hogkit_assert( false === $settings['collection_enabled'] && array() === $settings['modules'], 'Collection or module unexpectedly enabled.' );
+$manager = new \WPHogKit\Core\Module\ModuleManager( \WPHogKit\Core\Module\Catalog::registry(), \WPHogKit\Core\Storage\Settings::module_intent() );
+$manager->boot_admin();
+hogkit_assert( 21 === count( $manager->products() ) && 0 === $manager->enabled_count() && array() === $manager->workspaces(), 'Unexpected product catalog/runtime state.' );
+foreach ( $manager->products() as $product ) {
+	hogkit_assert( 'planned' === $product['implementation'] && 'disabled' === $product['intent'] && 'off' === $product['collection'], 'A product is unexpectedly active.' );
+}
 $admin = get_role( 'administrator' );
 $editor = get_role( 'editor' );
 foreach ( \WPHogKit\Core\Storage\Lifecycle::CAPS as $cap ) {
