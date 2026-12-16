@@ -18,6 +18,7 @@ The core is developed first, followed by Web Analytics as the first product modu
 ## Project documents
 
 - [Product requirements and project constitution](docs/PROJECT-CONSTITUTION.md) — HK-01.1
+- [PostHog SDK and API compatibility audit](docs/POSTHOG-CAPABILITY-AUDIT.md) — HK-01.2
 
 ## Development sequence
 
