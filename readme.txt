@@ -3,7 +3,7 @@ Contributors: uibms
 Tags: analytics, posthog, dashboard
 Requires at least: 6.9
 Requires PHP: 8.3
-Stable tag: 0.0.7
+Stable tag: 0.0.8
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -26,6 +26,10 @@ Use HTTPS for WordPress administration and a dedicated PostHog personal or servi
 Install the plugin ZIP in a single-site WordPress installation with WordPress 6.9+ and PHP 8.3+. Activate and open HogKit. Multisite is not supported in this foundation. Deactivation retains local settings, encrypted connection, product intent, aggregate cache and appearance preference. Uninstall on a supported single site removes recognized HogKit records and capabilities. Historical analytics storage is not implemented.
 
 == Changelog ==
+
+= 0.0.8 =
+* Fix empty-activity analytics reports when PostHog returns a null average session duration.
+* Replace the misleading API-response warning with an actionable report error message.
 
 = 0.0.7 =
 * Synchronize the public PostHog project token after connection verification and automatically load PostHog tracking on public pages when Web Analytics is enabled.
