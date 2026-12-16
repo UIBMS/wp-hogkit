@@ -10,7 +10,7 @@ The API uses the last N complete days ending yesterday in the PostHog project's 
 
 ## Reliability and limits
 
-- Reports are requested only after an administrator selects **Load report**.
+- Reports load automatically when an authorized administrator opens the enabled, connected Analytics workspace or changes the reporting period. There is no background polling. The selector is temporarily disabled while a request is pending, and outstanding browser requests are cancelled when leaving the workspace.
 - Requests use the fixed EU/US PostHog host allowlist, HTTPS certificate validation, no redirects or cookies, a 20-second timeout, and a 64 KiB response limit.
 - Responses are checked for a JSON content type and normalized to bounded numeric/text fields before returning to the admin UI. Credentials and raw upstream response bodies are never sent to the browser.
 - Aggregate reports remain in the configured cache option for up to five minutes and within the approved cache-size limit. The cache key is versioned to avoid serving the previous HogQL report shape.

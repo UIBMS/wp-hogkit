@@ -6,7 +6,7 @@
 	if (!mount || !window.wp || !wp.element || !wp.i18n) return;
 	const __ = wp.i18n.__;
 	const h = wp.element.createElement;
-	const { useState } = wp.element;
+	const { useEffect, useState } = wp.element;
 	const views = {
 		overview: __('Overview', 'wp-hogkit'),
 		analytics: __('Analytics', 'wp-hogkit'),
@@ -298,7 +298,7 @@
 				status(__('Database schema', 'wp-hogkit'), __('Foundation and connection', 'wp-hogkit')),
 				status(__('PostHog SDK', 'wp-hogkit'), __('Not loaded', 'wp-hogkit')),
 				status(__('PostHog connection', 'wp-hogkit'), connectionLabel()),
-				status(__('Remote requests', 'wp-hogkit'), __('Manual verification only', 'wp-hogkit')),
+				status(__('Remote requests', 'wp-hogkit'), __('Connection verification and Analytics reports', 'wp-hogkit')),
 				status(__('Background jobs', 'wp-hogkit'), __('None', 'wp-hogkit')),
 				status(__('Diagnostic records', 'wp-hogkit'), __('Not implemented', 'wp-hogkit'))
 			))
@@ -333,16 +333,20 @@
 		const [days, setDays] = useState('30');
 		const [report, setReport] = useState(null);
 		const [error, setError] = useState('');
-		const [loading, setLoading] = useState(false);
-		const loadReport = () => {
-			if (!analytics || !analytics.enabled || analytics.connectionState !== 'saved' || loading) return;
+		const [loading, setLoading] = useState(true);
+		useEffect(() => {
+			if (!analytics || !analytics.moduleSettingsAvailable || !analytics.enabled || analytics.connectionState !== 'saved') return;
+			const controller = new window.AbortController();
 			setLoading(true);
+			setReport(null);
 			setError('');
-			const body = new URLSearchParams({ action: 'wphogkit_analytics', _ajax_nonce: analytics.nonce, days });
+			const body = new window.URLSearchParams({ action: 'wphogkit_analytics', _ajax_nonce: analytics.nonce, days });
 			window.fetch(analytics.action, {
 				method: 'POST', credentials: 'same-origin',
+				signal: controller.signal,
 				headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString()
 			}).then(response => response.json().then(payload => ({ response, payload })).catch(() => { throw new Error(analyticsErrors.wp_response); })).then(({ response, payload }) => {
+				if (controller.signal.aborted) return;
 				if (!response.ok || !payload || payload.success !== true || !isRecord(payload.data) || !isRecord(payload.data.metrics) || !isRecord(payload.data.comparison) || !Array.isArray(payload.data.topPages) || !Array.isArray(payload.data.topSources) || !Array.isArray(payload.data.goals)) {
 					const code = payload && isRecord(payload.data) && typeof payload.data.code === 'string' ? payload.data.code : 'default';
 					let message = Object.hasOwn(analyticsErrors, code) ? analyticsErrors[code] : analyticsErrors.default;
@@ -352,9 +356,12 @@
 				}
 				setReport(payload.data);
 			}).catch(reason => {
-				setError(reason instanceof Error && isText(reason.message) ? reason.message : analyticsErrors.default);
-			}).finally(() => setLoading(false));
-		};
+				if (!controller.signal.aborted) setError(reason instanceof Error && isText(reason.message) ? reason.message : analyticsErrors.default);
+			}).finally(() => {
+				if (!controller.signal.aborted) setLoading(false);
+			});
+			return () => controller.abort();
+		}, [analytics, days]);
 		if (!analytics) return h('div', null, pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')), h('p', { role: 'status' }, __('Analytics configuration unavailable.', 'wp-hogkit')));
 		if (!analytics.moduleSettingsAvailable) return h('div', null, pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')), h('p', { className: 'hk-feedback', role: 'alert' }, __('Product settings could not be read. No report was requested.', 'wp-hogkit')));
 		if (!analytics.enabled) return h('div', null,
@@ -410,15 +417,14 @@
 			section(__('Traffic overview', 'wp-hogkit'), h('div', { className: 'hk-stack' },
 				h('div', { className: 'hk-analytics-toolbar' },
 					h('label', { htmlFor: 'hk-analytics-range' }, __('Reporting period', 'wp-hogkit')),
-				h('select', { id: 'hk-analytics-range', value: days, onChange: event => { setDays(event.target.value); setReport(null); setError(''); } },
+					h('select', { id: 'hk-analytics-range', value: days, disabled: loading, onChange: event => { setLoading(true); setDays(event.target.value); setReport(null); setError(''); } },
 					h('option', { value: '7' }, __('Last 7 complete days', 'wp-hogkit')),
 					h('option', { value: '30' }, __('Last 30 complete days', 'wp-hogkit')),
 					h('option', { value: '90' }, __('Last 90 complete days', 'wp-hogkit'))
-					),
-					h('button', { type: 'button', className: 'hk-button hk-primary', disabled: loading, onClick: loadReport }, loading ? __('Loading…', 'wp-hogkit') : __('Load report', 'wp-hogkit'))
+					)
 				),
 				error ? h('p', { className: 'hk-feedback', role: 'alert' }, error) : null,
-				report ? h('p', { className: 'hk-muted', role: 'status' }, (report.cached ? __('Cached report', 'wp-hogkit') : __('Updated', 'wp-hogkit')) + ': ' + report.generatedAtUtc + ' UTC · ' + period) : h('p', { className: 'hk-muted', role: 'status' }, __('Reports are requested only after you select Load report. PostHog reports complete days in the project time zone.', 'wp-hogkit')),
+				loading ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading analytics…', 'wp-hogkit')) : report ? h('p', { className: 'hk-muted', role: 'status' }, (report.cached ? __('Cached report', 'wp-hogkit') : __('Updated', 'wp-hogkit')) + ': ' + report.generatedAtUtc + ' UTC · ' + period) : null,
 				report && report.dataStatus !== 'ok' ? h('p', { className: 'hk-feedback', role: 'status' }, __('PostHog report status', 'wp-hogkit') + ': ' + report.dataStatus) : null,
 				report && report.range?.filterTestAccounts === true ? h('p', { className: 'hk-muted' }, __('PostHog is excluding test accounts from this report.', 'wp-hogkit')) : null,
 				report?.notes?.length ? h('ul', { className: 'hk-feedback hk-analytics-notes' }, report.notes.map((note, index) => h('li', { key: 'note-' + index }, note))) : null,

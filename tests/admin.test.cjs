@@ -14,6 +14,7 @@ function mount(view, patch={}, raw=undefined) {
 	const element = {
 		createElement(type, props, ...children) {return typeof type==='function' ? type(props||{}) : {type,props:props||{},children:children.flat(Infinity)};},
 		useState(initial){return [initial,()=>{}];},
+		useEffect(){},
 		createRoot(){return {render(value){tree=value;}};}
 	};
 	const wp={element,i18n:{__:s=>s}};
