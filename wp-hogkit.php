@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: WP HogKit - Toolkit for PostHog
- * Description: Modular WordPress integration for PostHog. Inactive modular foundation.
- * Version: 0.0.3
+ * Description: Modular WordPress integration for PostHog. Read-only connection foundation; collection inactive.
+ * Version: 0.0.4
  * Requires at least: 6.9
  * Requires PHP: 8.3
  * Author: UIBMS
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WPHOGKIT_VERSION', '0.0.3' );
+define( 'WPHOGKIT_VERSION', '0.0.4' );
 define( 'WPHOGKIT_FILE', __FILE__ );
 
 /**

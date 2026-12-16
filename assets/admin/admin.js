@@ -50,6 +50,38 @@
 		if (!safeInteger(raw.enabledCount) || raw.enabledCount !== count) return null;
 		return { groups: Array.from(groups.values()).filter(group => group.products.length > 0), count };
 	}
+	const connectionStates = ['unconfigured', 'saved', 'locked'];
+	const noticeLabels = {
+		saved: __('PostHog project access verified. Connection saved.', 'wp-hogkit'),
+		verified: __('The saved connection passed the read-only project access check.', 'wp-hogkit'),
+		removed: __('Local connection removed. Revoke the API key in PostHog if it is no longer needed.', 'wp-hogkit'),
+		missing: __('No saved connection to test.', 'wp-hogkit'),
+		invalid: __('Enter a valid region, numeric project ID and scoped server API key.', 'wp-hogkit'),
+		locked: __('The stored connection cannot be read or uses an unsupported format. Review the vault configuration.', 'wp-hogkit'),
+		'crypto-unavailable': __('Secure credential storage is unavailable. Configure a vault key and OpenSSL.', 'wp-hogkit'),
+		'storage-failed': __('Connection storage could not be updated. Check the current saved status before retrying.', 'wp-hogkit'),
+		unauthorized: __('PostHog refused authentication. Check the API key.', 'wp-hogkit'),
+		forbidden: __('PostHog denied project access. Check project authorization and the project:read scope.', 'wp-hogkit'),
+		'not-found': __('PostHog could not find this project or endpoint. Check the region and project ID.', 'wp-hogkit'),
+		throttled: __('PostHog rate limited the request. Try again later.', 'wp-hogkit'),
+		redirect: __('PostHog returned a redirect. The request was stopped.', 'wp-hogkit'),
+		network: __('The request failed. Check outbound HTTPS, DNS and TLS on the server.', 'wp-hogkit'),
+		'remote-error': __('PostHog returned a server error. Try again later.', 'wp-hogkit'),
+		unexpected: __('PostHog returned an unexpected response. No connection was verified.', 'wp-hogkit')
+	};
+	function normalizeConnection(raw, current) {
+		const value = raw.connection;
+		if (!['overview', 'settings', 'diagnostics'].includes(current) || !isRecord(value) || !connectionStates.includes(value.state)) return null;
+		const state = { state: value.state };
+		if (current !== 'settings') return state;
+		if (![value.vaultAvailable, value.canRemove, value.canReplace].every(v => typeof v === 'boolean')) return null;
+		if (value.state === 'saved') {
+			if (!['eu','us'].includes(value.region) || typeof value.projectId !== 'string' || !/^[1-9][0-9]{0,15}$/.test(value.projectId) ||
+				typeof value.verifiedAt !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value.verifiedAt)) return null;
+			Object.assign(state, { region: value.region, projectId: value.projectId, verifiedAt: value.verifiedAt });
+		}
+		return { ...state, vaultAvailable: value.vaultAvailable, canRemove: value.canRemove, canReplace: value.canReplace };
+	}
 	function normalizeConfig(raw) {
 		if (!isRecord(raw) || raw.contract !== 1 || !isText(raw.version) || !isRecord(raw.links)) return null;
 		const links = Object.create(null);
@@ -72,7 +104,13 @@
 		if (current === 'settings' && isRecord(raw.storage) && ['cache_bytes', 'diagnostics_bytes', 'history_bytes'].every(key => safeInteger(raw.storage[key]))) {
 			storage = { cache_bytes: raw.storage.cache_bytes, diagnostics_bytes: raw.storage.diagnostics_bytes, history_bytes: raw.storage.history_bytes };
 		}
-		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage };
+		let connectionAction = null;
+		if (current === 'settings' && isRecord(raw.connectionAction) && isText(raw.connectionAction.nonce) && typeof raw.connectionAction.secure === 'boolean') {
+			const url = localUrl(raw.connectionAction.url);
+			if (url) connectionAction = { url, nonce: raw.connectionAction.nonce, secure: raw.connectionAction.secure && new URL(url).protocol === 'https:' };
+		}
+		const connectionNotice = current === 'settings' && typeof raw.connectionNotice === 'string' && Object.hasOwn(noticeLabels, raw.connectionNotice) ? raw.connectionNotice : null;
+		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage, connection: normalizeConnection(raw, current), connectionAction, connectionNotice };
 	}
 	let config;
 	try {
@@ -126,16 +164,71 @@
 			pageTitle(views.overview, __('Plugin status', 'wp-hogkit')),
 			h('div', { className: 'hk-overview-grid' },
 				section(__('Getting started', 'wp-hogkit'), h('div', { className: 'hk-stack' },
-					h('p', null, __('WP HogKit is installed. PostHog connection and product integrations will arrive in subsequent development versions.', 'wp-hogkit')),
-					h('a', { className: 'hk-button hk-primary', href: config.links.products }, __('Browse products', 'wp-hogkit'))
+					h('p', null, __('Connect a PostHog project in Settings. Product integrations remain inactive.', 'wp-hogkit')),
+					h('a', { className: 'hk-button hk-primary', href: config.links.settings || config.links.products }, config.links.settings ? __('Connection settings', 'wp-hogkit') : __('Browse products', 'wp-hogkit'))
 				)),
 				section(__('Core status', 'wp-hogkit'), h('div', null,
 					status(__('Foundation', 'wp-hogkit'), __('Installed', 'wp-hogkit')),
-					status(__('PostHog connection', 'wp-hogkit'), __('Not configured', 'wp-hogkit')),
+					status(__('PostHog connection', 'wp-hogkit'), connectionLabel()),
 					status(__('Enabled products', 'wp-hogkit'), enabledCount === null ? __('Unavailable', 'wp-hogkit') : String(enabledCount)),
 					status(__('Visitor tracking', 'wp-hogkit'), __('Inactive', 'wp-hogkit'))
 				))
 			)
+		);
+	}
+	function connectionLabel() {
+		switch (config.connection?.state) {
+			case 'saved': return __('Saved · verified at setup', 'wp-hogkit');
+			case 'locked': return __('Stored connection unavailable', 'wp-hogkit');
+			case 'unconfigured': return __('Not configured', 'wp-hogkit');
+			default: return __('Unavailable', 'wp-hogkit');
+		}
+	}
+	function connectionFields(operation) {
+		return [
+			h('input', { key: 'action', type: 'hidden', name: 'action', value: 'wphogkit_connection' }),
+			h('input', { key: 'nonce', type: 'hidden', name: '_wpnonce', value: config.connectionAction.nonce }),
+			h('input', { key: 'operation', type: 'hidden', name: 'operation', value: operation })
+		];
+	}
+	function connectionPanel() {
+		const c = config.connection;
+		const action = config.connectionAction;
+		if (!c || !action) return h('p', { role: 'status' }, __('Connection configuration unavailable.', 'wp-hogkit'));
+		const enabled = action.secure && c.vaultAvailable && c.canReplace;
+		return h('div', { className: 'hk-stack' },
+			status(__('Connection status', 'wp-hogkit'), connectionLabel()),
+			c.state === 'saved' ? h('div', null,
+				status(__('Region', 'wp-hogkit'), c.region === 'eu' ? __('EU Cloud', 'wp-hogkit') : __('US Cloud', 'wp-hogkit')),
+				status(__('Project ID', 'wp-hogkit'), c.projectId),
+				status(__('Verified at setup (UTC)', 'wp-hogkit'), c.verifiedAt),
+				status(__('Server API key', 'wp-hogkit'), __('Stored encrypted', 'wp-hogkit'))
+			) : null,
+			config.connectionNotice ? h('p', { className: 'hk-feedback', role: 'status' }, noticeLabels[config.connectionNotice]) : null,
+			!action.secure ? h('p', { className: 'hk-feedback' }, __('HTTPS is required to enter a server API key.', 'wp-hogkit')) : null,
+			!c.vaultAvailable ? h('p', { className: 'hk-feedback' }, __('Secure storage is unavailable. Configure OpenSSL and a unique vault key or WordPress AUTH_KEY and AUTH_SALT.', 'wp-hogkit')) : null,
+			!c.canReplace ? h('p', { className: 'hk-feedback' }, __('The stored format is not recognized. Do not overwrite it.', 'wp-hogkit')) : null,
+			h('form', { className: 'hk-connection-form', method: 'post', action: action.url },
+				connectionFields('connect'),
+				h('fieldset', { disabled: !enabled, className: 'hk-fieldset' },
+					h('label', { htmlFor: 'hk-region' }, __('PostHog region', 'wp-hogkit')),
+					h('select', { id: 'hk-region', name: 'region', defaultValue: c.region || 'eu' },
+						h('option', { value: 'eu' }, __('EU Cloud', 'wp-hogkit')),
+						h('option', { value: 'us' }, __('US Cloud', 'wp-hogkit'))),
+					h('label', { htmlFor: 'hk-project-id' }, __('Project ID', 'wp-hogkit')),
+					h('input', { id: 'hk-project-id', name: 'project_id', type: 'text', defaultValue: c.projectId || '', inputMode: 'numeric', pattern: '[1-9][0-9]{0,15}', maxLength: 16, required: true }),
+					h('label', { htmlFor: 'hk-api-key' }, c.state === 'saved' ? __('New server API key', 'wp-hogkit') : __('Server API key', 'wp-hogkit')),
+					h('input', { id: 'hk-api-key', name: 'api_key', type: 'password', autoComplete: 'new-password', minLength: 16, maxLength: 512, required: true, 'aria-describedby': 'hk-api-key-help' }),
+					h('p', { id: 'hk-api-key-help' }, __('Use a personal or service-account API key limited to this project with project:read. Not a public capture token. HogKit sends one read-only HTTPS request when you verify.', 'wp-hogkit')),
+					h('button', { type: 'submit', className: 'hk-button hk-primary', disabled: !enabled }, c.state === 'saved' ? __('Verify & replace connection', 'wp-hogkit') : __('Verify & save connection', 'wp-hogkit'))
+				)
+			),
+			c.canRemove || c.state === 'saved' ? h('div', { className: 'hk-connection-actions' },
+				c.state === 'saved' ? h('form', { method: 'post', action: action.url }, connectionFields('test'),
+					h('button', { type: 'submit', className: 'hk-button' }, __('Test saved connection', 'wp-hogkit'))) : null,
+				c.canRemove ? h('form', { method: 'post', action: action.url }, connectionFields('disconnect'),
+					h('button', { type: 'submit', className: 'hk-button' }, __('Remove local connection', 'wp-hogkit'))) : null
+			) : null
 		);
 	}
 	function settings() {
@@ -147,7 +240,7 @@
 		return h('div', null,
 			pageTitle(views.settings, __('Foundation configuration', 'wp-hogkit')),
 			h('div', { className: 'hk-overview-grid' },
-				section(__('Connection', 'wp-hogkit'), h('p', null, __('Connection management is not implemented in this version. No credentials are required or stored.', 'wp-hogkit'))),
+				section(__('Connection', 'wp-hogkit'), connectionPanel()),
 				section(__('Privacy and collection', 'wp-hogkit'), h('div', null,
 					status(__('Collection', 'wp-hogkit'), __('Disabled', 'wp-hogkit')),
 					h('p', null, __('No visitor data is sent or collected by this foundation.', 'wp-hogkit'))
@@ -167,13 +260,14 @@
 	}
 	function diagnostics() {
 		return h('div', null,
-			pageTitle(views.diagnostics, __('Local foundation status; no remote connection tests.', 'wp-hogkit')),
+			pageTitle(views.diagnostics, __('Local status. Manually verify the connection in Settings.', 'wp-hogkit')),
 			section(__('Integration status', 'wp-hogkit'), h('div', null,
 				status(__('Plugin version', 'wp-hogkit'), config.version),
 				status(__('Module engine', 'wp-hogkit'), __('Available', 'wp-hogkit')),
-				status(__('Database schema', 'wp-hogkit'), __('Foundation settings only', 'wp-hogkit')),
+				status(__('Database schema', 'wp-hogkit'), __('Foundation and connection', 'wp-hogkit')),
 				status(__('PostHog SDK', 'wp-hogkit'), __('Not loaded', 'wp-hogkit')),
-				status(__('Remote requests', 'wp-hogkit'), __('Inactive', 'wp-hogkit')),
+				status(__('PostHog connection', 'wp-hogkit'), connectionLabel()),
+				status(__('Remote requests', 'wp-hogkit'), __('Manual verification only', 'wp-hogkit')),
 				status(__('Background jobs', 'wp-hogkit'), __('None', 'wp-hogkit')),
 				status(__('Diagnostic records', 'wp-hogkit'), __('Not implemented', 'wp-hogkit'))
 			))

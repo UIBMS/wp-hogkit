@@ -15,7 +15,7 @@ function hogkit_assert( $condition, $message ) {
 }
 
 hogkit_assert( is_plugin_active( 'wp-hogkit/wp-hogkit.php' ), 'Plugin not active.' );
-hogkit_assert( '0.0.3' === WPHOGKIT_VERSION, 'Wrong version.' );
+hogkit_assert( '0.0.4' === WPHOGKIT_VERSION, 'Wrong version.' );
 hogkit_assert( ! class_exists( 'WPHogKit\\Bootstrap\\Plugin', false ), 'Core loaded outside admin context.' );
 wphogkit_load_core();
 hogkit_assert( \WPHogKit\Core\Storage\Settings::is_ready(), 'Settings missing/malformed.' );

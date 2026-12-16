@@ -18,6 +18,6 @@
   "scripts": {
     "lint:standards": "phpcs --standard=phpcs.xml.dist",
     "analyse": "phpstan analyse --no-progress --memory-limit=512M",
-    "test": ["@php tests/module-engine.php", "@php tests/settings-lifecycle.php"]
+    "test": ["@php tests/module-engine.php", "@php tests/settings-lifecycle.php", "@php tests/connection-engine.php"]
   }
 }

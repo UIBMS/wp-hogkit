@@ -11,10 +11,12 @@ declare(strict_types=1);
 namespace WPHogKit\Core\Storage;
 
 final class Identifiers {
-	public const SCHEMA_OPTION   = 'wphogkit_schema_version';
-	public const SETTINGS_OPTION = 'wphogkit_settings';
-	public const LEGACY_SCHEMA   = 1;
-	public const CURRENT_SCHEMA  = 2;
+	public const SCHEMA_OPTION     = 'wphogkit_schema_version';
+	public const SETTINGS_OPTION   = 'wphogkit_settings';
+	public const CONNECTION_OPTION = 'wphogkit_secret_envelope';
+	public const LEGACY_SCHEMA     = 1;
+	public const PREVIOUS_SCHEMA   = 2;
+	public const CURRENT_SCHEMA    = 3;
 
 	public const VIEW_DASHBOARD   = 'wphogkit_view_dashboard';
 	public const MANAGE_SETTINGS  = 'wphogkit_manage_settings';
@@ -27,7 +29,7 @@ final class Identifiers {
 
 	/** @param mixed $value Stored option (WordPress may return numeric strings). */
 	public static function known_schema( $value ): bool {
-		return in_array( $value, array( self::LEGACY_SCHEMA, (string) self::LEGACY_SCHEMA, self::CURRENT_SCHEMA, (string) self::CURRENT_SCHEMA ), true );
+		return in_array( $value, array( self::LEGACY_SCHEMA, (string) self::LEGACY_SCHEMA, self::PREVIOUS_SCHEMA, (string) self::PREVIOUS_SCHEMA, self::CURRENT_SCHEMA, (string) self::CURRENT_SCHEMA ), true );
 	}
 
 	/** @param mixed $value Stored option. */

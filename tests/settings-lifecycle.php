@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 require_once dirname( __DIR__ ) . '/src/Bootstrap/Autoloader.php';
 \WPHogKit\Bootstrap\Autoloader::register();
-define( 'WPHOGKIT_VERSION', '0.0.3' );
+define( 'WPHOGKIT_VERSION', '0.0.4' );
 
 use WPHogKit\Admin\DashboardConfig;
 use WPHogKit\Admin\Navigation;
@@ -53,6 +53,7 @@ function __( string $label, string $domain ): string { return $label; }
 function add_query_arg( array $args, string $url ): string { return $url . '?' . http_build_query( $args ); }
 function admin_url( string $path ): string { return 'https://test.invalid/wp-admin/' . $path; }
 function esc_url_raw( string $url ): string { return $url; }
+function is_ssl(): bool { return true; }
 function wp_create_nonce( string $action ): string { return 'fixture-' . $action; }
 
 function check( bool $condition, string $label ): void {
@@ -71,7 +72,7 @@ $marker = Identifiers::SCHEMA_OPTION;
 $default = Settings::defaults();
 check( ! Settings::is_ready() && array() === $writes, 'Missing settings reads do not repair' );
 Lifecycle::activate();
-check( $default === $options[ $option ] && 2 === $options[ $marker ], 'Fresh activation defaults and schema' );
+check( $default === $options[ $option ] && 3 === $options[ $marker ], 'Fresh activation defaults and schema' );
 check( array( array( 'add', $option, false ), array( 'add', $marker, false ) ) === $writes, 'Non-autoload native options only' );
 check( array_keys( $role->caps ) === Identifiers::CAPABILITIES, 'Central capabilities granted' );
 $writes = array();
@@ -89,13 +90,18 @@ rejects( fn() => Lifecycle::upgrade(), 'upgrade_not_authorized' );
 check( array() === $writes && '1' === $options[ $marker ], 'No unauthorized upgrade' );
 $allowed[] = Identifiers::MANAGE_SETTINGS;
 Lifecycle::upgrade();
-check( 2 === $options[ $marker ] && $changed === $options[ $option ] && 'keep' === $options['unrelated'], 'Legacy upgrade marker only, exact data preserved' );
+check( 3 === $options[ $marker ] && $changed === $options[ $option ] && 'keep' === $options['unrelated'], 'Legacy upgrade marker only, exact data preserved' );
 check( array( array( 'update', $marker, false ) ) === $writes, 'No settings rewrite on upgrade' );
 check( 3000000 === Settings::read()->cache_bytes && 0 === Settings::read()->history_bytes, 'Configured sizes accepted independently of array order' );
 check( 'dark' === Preferences::appearance( 12 ), 'Preference retained' );
 $writes = array();
 Lifecycle::upgrade();
 check( array() === $writes, 'Repeat migration is a no-op' );
+$options[$marker] = '2';
+Lifecycle::upgrade();
+check( 3 === $options[$marker] && $changed === $options[$option], 'v2 to v3 marker-only upgrade' );
+$writes = array();
+
 
 $missing = array( 'storage' => array( 'cache_bytes' => 42 ) );
 check( 42 === Settings::validate( $missing )->cache_bytes && 1000000 === Settings::validate( $missing )->diagnostics_bytes, 'Known missing fields use safe read defaults' );
@@ -136,7 +142,7 @@ check( ! isset( $options[$option] ), 'Do not silently reinitialize missing setti
 $options = array( $option => $changed );
 rejects( fn() => Lifecycle::upgrade(), 'missing_local_schema' );
 Lifecycle::activate();
-check( 2 === $options[$marker] && $changed === $options[$option], 'Explicit activation repairs partial missing marker only' );
+check( 3 === $options[$marker] && $changed === $options[$option], 'Explicit activation repairs partial missing marker only' );
 
 $settings = Settings::read();
 $allowed = array();

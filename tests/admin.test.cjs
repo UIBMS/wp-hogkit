@@ -6,7 +6,7 @@ const test = require('node:test');
 const source = fs.readFileSync(path.join(__dirname, '../assets/admin/admin.js'), 'utf8');
 const links = Object.fromEntries(['overview','products','settings','diagnostics'].map(v=>[v, '/wp-admin/admin.php?page=wp-hogkit&view='+v]));
 const plannedProduct = {id:'web-analytics',name:'Web Analytics',description:'Website traffic and audience reports',group:'analytics',implementation:'planned',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'planned'};
-const config = {productGroups:{analytics:'Analytics'},products:[plannedProduct],enabledCount:0,contract:1,version:'0.0.3',view:'overview',appearance:'auto',links,appearanceAction:{url:'/wp-admin/admin-post.php',nonce:'fixture'},storage:{cache_bytes:2000000,diagnostics_bytes:1000000,history_bytes:50000000}};
+const config = {productGroups:{analytics:'Analytics'},products:[plannedProduct],enabledCount:0,contract:1,version:'0.0.4',connection:{state:'unconfigured',vaultAvailable:true,canRemove:false,canReplace:true},connectionAction:{url:'/wp-admin/admin-post.php',nonce:'connect-fixture',secure:true},view:'overview',appearance:'auto',links,appearanceAction:{url:'/wp-admin/admin-post.php',nonce:'fixture'},storage:{cache_bytes:2000000,diagnostics_bytes:1000000,history_bytes:50000000}};
 function mount(view, patch={}, raw=undefined) {
 	let tree;
 	const node={dataset:{config:raw === undefined ? JSON.stringify({...config,view,...patch}) : raw}};
@@ -122,4 +122,32 @@ test('appearance form only exists with a valid same-origin action and nonce',()=
 		let formCount=0;walk(mount('overview',{appearanceAction}).tree,n=>{if(n.type==='form')formCount++});
 		assert.equal(formCount,0);
 	}
+});
+
+test('connection forms submit only to local admin and never preload an API key',()=>{
+	const {tree}=mount('settings');
+	const s=stringify(tree);
+	assert.match(s,/Verify & save connection/); assert.match(s,/project:read/);
+	let password, form;
+	walk(tree,n=>{if(n.type==='input'&&n.props.name==='api_key')password=n;if(n.type==='form'&&n.props.className==='hk-connection-form')form=n;});
+	assert.equal(password.props.type,'password');assert.equal(password.props.value,undefined);assert.equal(password.props.defaultValue,undefined);
+	assert.equal(form.props.action,'https://test.invalid/wp-admin/admin-post.php');
+	assert.match(s,/connect-fixture/);
+});
+test('saved connection is historical verification, not live status; retest and remove use separate forms',()=>{
+	const connection={state:'saved',region:'eu',projectId:'123',verifiedAt:'2026-12-16 12:00:00',vaultAvailable:true,canReplace:true,canRemove:true,apiKey:'never-export',ciphertext:'never-export'};
+	const s=stringify(mount('settings',{connection,connectionNotice:'verified'}).tree);
+	assert.match(s,/Saved · verified at setup/);assert.match(s,/Test saved connection/);assert.match(s,/Remove local connection/);
+	assert.match(s,/passed the read-only/);assert.doesNotMatch(s,/never-export/);
+	const summary=stringify(mount('overview',{connection}).tree);
+	assert.match(summary,/Saved · verified at setup/);assert.doesNotMatch(summary,/2026-12-16 12:00:00|Remove local connection/);
+});
+test('invalid connection config, unsafe action and HTTP credential entry fail closed',()=>{
+	for (const connectionAction of [null,{url:'https://other.invalid/',nonce:'x',secure:true},{url:'javascript:alert(1)',nonce:'x',secure:true}]){
+		const s=stringify(mount('settings',{connectionAction}).tree);assert.match(s,/Connection configuration unavailable/);assert.doesNotMatch(s,/api_key/);
+	}
+	const {tree}=mount('settings',{connectionAction:{...config.connectionAction,secure:false}});
+	let fieldset;walk(tree,n=>{if(n.type==='fieldset')fieldset=n;});assert.equal(fieldset.props.disabled,true);
+	assert.match(stringify(tree),/HTTPS is required/);
+	assert.match(stringify(mount('settings',{connection:{state:'saved',region:'arbitrary',projectId:'1'},connectionNotice:'unrecognized'}).tree),/Connection configuration unavailable/);
 });
