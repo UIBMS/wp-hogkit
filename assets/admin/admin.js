@@ -4,27 +4,89 @@
 	'use strict';
 	const mount = document.getElementById('wphogkit-root');
 	if (!mount || !window.wp || !wp.element || !wp.i18n) return;
-	let config;
-	try {
-		config = JSON.parse(mount.dataset.config);
-	} catch (error) {
-		mount.textContent = wp.i18n.__('WP HogKit configuration could not be loaded.', 'wp-hogkit');
-		return;
-	}
+	const __ = wp.i18n.__;
 	const h = wp.element.createElement;
 	const { useState } = wp.element;
-	const __ = wp.i18n.__;
 	const views = {
 		overview: __('Overview', 'wp-hogkit'),
 		products: __('Products', 'wp-hogkit'),
 		settings: __('Settings', 'wp-hogkit'),
 		diagnostics: __('Diagnostics', 'wp-hogkit')
 	};
-	const products = Array.isArray(config.products) ? config.products : [];
-	const groups = Object.entries(config.productGroups || {}).map(([id, label]) => ({
-		id, label, products: products.filter(product => product.group === id)
-	})).filter(group => group.products.length > 0);
-	const enabledCount = Number.isSafeInteger(config.enabledCount) && config.enabledCount >= 0 ? config.enabledCount : null;
+	const themeValues = ['auto', 'light', 'dark'];
+	const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+	const isText = value => typeof value === 'string' && value.trim().length > 0;
+	const isId = value => typeof value === 'string' && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value) && value.length <= 80;
+	const safeInteger = value => Number.isSafeInteger(value) && value >= 0;
+	function localUrl(value) {
+		if (!isText(value)) return null;
+		try {
+			const url = new URL(value, window.location.href);
+			return ['http:', 'https:'].includes(url.protocol) && url.origin === window.location.origin && !url.username && !url.password ? url.href : null;
+		} catch {
+			return null;
+		}
+	}
+	function normalizeCatalog(raw) {
+		if (!isRecord(raw.productGroups) || !Array.isArray(raw.products)) return null;
+		const entries = Object.entries(raw.productGroups);
+		if (entries.length === 0 || !entries.every(([id, label]) => isId(id) && isText(label))) return null;
+		const ids = new Set();
+		const groups = new Map(entries.map(([id, label]) => [id, { id, label, products: [] }]));
+		const products = raw.products;
+		for (const product of products) {
+			if (!isRecord(product) || !isId(product.id) || ids.has(product.id) || !groups.has(product.group) || !isText(product.name) || !isText(product.description)) return null;
+			if (!['planned', 'installed'].includes(product.implementation) ||
+				!['disabled', 'enabled'].includes(product.intent) ||
+				!['incomplete', 'configured'].includes(product.configuration) ||
+				!['inactive', 'active', 'blocked', 'faulted'].includes(product.adminRuntime) ||
+				!isText(product.reason) || product.remote !== 'unknown' || product.collection !== 'off' || product.reporting !== 'unconfigured') return null;
+			if (product.implementation === 'planned' && (product.intent !== 'disabled' || product.adminRuntime !== 'inactive')) return null;
+			if (product.intent === 'disabled' && product.adminRuntime !== 'inactive') return null;
+			ids.add(product.id);
+			groups.get(product.group).products.push(product);
+		}
+		const count = products.filter(product => product.intent === 'enabled').length;
+		if (!safeInteger(raw.enabledCount) || raw.enabledCount !== count) return null;
+		return { groups: Array.from(groups.values()).filter(group => group.products.length > 0), count };
+	}
+	function normalizeConfig(raw) {
+		if (!isRecord(raw) || raw.contract !== 1 || !isText(raw.version) || !isRecord(raw.links)) return null;
+		const links = Object.create(null);
+		for (const key of Object.keys(views)) {
+			if (Object.hasOwn(raw.links, key)) {
+				const url = localUrl(raw.links[key]);
+				if (!url) return null;
+				links[key] = url;
+			}
+		}
+		if (!links.overview || !links.products) return null;
+		const current = typeof raw.view === 'string' && Object.hasOwn(links, raw.view) ? raw.view : 'overview';
+		let appearanceAction = null;
+		if (isRecord(raw.appearanceAction) && isText(raw.appearanceAction.nonce)) {
+			const url = localUrl(raw.appearanceAction.url);
+			if (url) appearanceAction = { url, nonce: raw.appearanceAction.nonce };
+		}
+		const catalog = normalizeCatalog(raw);
+		let storage = null;
+		if (current === 'settings' && isRecord(raw.storage) && ['cache_bytes', 'diagnostics_bytes', 'history_bytes'].every(key => safeInteger(raw.storage[key]))) {
+			storage = { cache_bytes: raw.storage.cache_bytes, diagnostics_bytes: raw.storage.diagnostics_bytes, history_bytes: raw.storage.history_bytes };
+		}
+		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage };
+	}
+	let config;
+	try {
+		config = normalizeConfig(JSON.parse(mount.dataset.config));
+	} catch {
+		config = null;
+	}
+	if (!config) {
+		mount.textContent = __('WP HogKit configuration could not be loaded. Refresh the page or reinstall matching plugin files.', 'wp-hogkit');
+		return;
+	}
+	const groups = config.catalog?.groups || [];
+	const enabledCount = config.catalog?.count ?? null;
+	const current = config.current;
 	const productLabel = (product) => {
 		if (product.implementation === 'planned') return __('Planned', 'wp-hogkit');
 		if (product.implementation !== 'installed') return __('Unavailable', 'wp-hogkit');
@@ -37,8 +99,6 @@
 			default: return __('Enabled · inactive', 'wp-hogkit');
 		}
 	};
-	const themeValues = ['auto', 'light', 'dark'];
-	const current = config.links && Object.hasOwn(config.links, config.view) && Object.hasOwn(views, config.view) ? config.view : 'overview';
 
 	function status(label, value) {
 		return h('div', { className: 'hk-row', key: label }, h('span', null, label), h('span', { className: 'hk-status' }, value));
@@ -80,6 +140,9 @@
 	}
 	function settings() {
 		const storage = config.storage;
+		if (!storage) {
+			return h('div', null, pageTitle(views.settings, __('Foundation configuration', 'wp-hogkit')), h('p', { role: 'status' }, __('Storage configuration unavailable. No settings have been changed.', 'wp-hogkit')));
+		}
 		const mb = (value) => (Number(value) / 1000000).toLocaleString();
 		return h('div', null,
 			pageTitle(views.settings, __('Foundation configuration', 'wp-hogkit')),
@@ -90,7 +153,7 @@
 					h('p', null, __('No visitor data is sent or collected by this foundation.', 'wp-hogkit'))
 				)),
 				section(__('Data & Storage', 'wp-hogkit'), h('div', null,
-					h('p', { className: 'hk-muted' }, __('Approved defaults. Storage controls and tables are not implemented yet.', 'wp-hogkit')),
+					h('p', { className: 'hk-muted' }, __('Configured limits. Storage controls and tables are not implemented yet.', 'wp-hogkit')),
 					status(__('Report cache', 'wp-hogkit'), mb(storage.cache_bytes) + ' MB'),
 					status(__('Diagnostics', 'wp-hogkit'), mb(storage.diagnostics_bytes) + ' MB'),
 					status(__('Historical analytics', 'wp-hogkit'), mb(storage.history_bytes) + ' MB'),
@@ -126,9 +189,9 @@
 					h('div', { className: 'hk-brand' }, h('span', { className: 'hk-mark', 'aria-hidden': true }, 'HK'), h('strong', null, 'WP HogKit'), h('span', { className: 'hk-version' }, config.version)),
 					h('div', { className: 'hk-header-controls' },
 						h('span', { className: 'hk-status' }, enabledCount === 0 ? __('No enabled products', 'wp-hogkit') : enabledCount === null ? __('Product status unavailable', 'wp-hogkit') : __('Products enabled', 'wp-hogkit') + ': ' + enabledCount),
-						h('form', { className: 'hk-appearance', method: 'post', action: config.actionUrl },
+						config.appearanceAction ? h('form', { className: 'hk-appearance', method: 'post', action: config.appearanceAction.url },
 							h('input', { type: 'hidden', name: 'action', value: 'wphogkit_save_appearance' }),
-							h('input', { type: 'hidden', name: '_wpnonce', value: config.nonce }),
+							h('input', { type: 'hidden', name: '_wpnonce', value: config.appearanceAction.nonce }),
 							h('input', { type: 'hidden', name: 'return_view', value: current }),
 							h('label', { htmlFor: 'hk-appearance' }, __('Appearance', 'wp-hogkit')),
 							h('select', { id: 'hk-appearance', name: 'appearance', value: appearance, onChange: (event) => setAppearance(event.target.value) },
@@ -137,7 +200,7 @@
 								h('option', { value: 'dark' }, __('Dark', 'wp-hogkit'))
 							),
 							h('button', { type: 'submit', className: 'hk-button', disabled: appearance === saved }, __('Save', 'wp-hogkit'))
-						)
+						) : null
 					)
 				),
 				h('nav', { className: 'hk-nav', 'aria-label': __('HogKit navigation', 'wp-hogkit') },

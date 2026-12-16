@@ -2,3 +2,7 @@
 /vendor/
 /node_modules/
 *.log
+
+/.phpstan-cache/
+/playwright-report/
+/test-results/

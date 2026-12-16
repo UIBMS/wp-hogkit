@@ -1,19 +1,21 @@
 /* Scoped HogKit foundation tokens. No global WordPress styles. */
 #wphogkit-root .hk-app {
+	--hk-dark-bg:#181816; --hk-dark-surface:#232421; --hk-dark-alt:#2a2b27; --hk-dark-text:#f0eee8;
+	--hk-dark-muted:#b9b8ae; --hk-dark-border:#41423b; --hk-dark-control-border:#77786e; --hk-dark-accent:#e4ac65; --hk-dark-tint:#382c1d; --hk-dark-action-text:#20180f;
 	--hk-bg:#f5f4f0; --hk-surface:#fff; --hk-alt:#f9f8f5; --hk-text:#262626;
-	--hk-muted:#62635d; --hk-border:#e4e1da; --hk-accent:#885514; --hk-tint:#faeedb; --hk-action-text:#fff;
+	--hk-muted:#62635d; --hk-border:#e4e1da; --hk-control-border:#83837c; --hk-accent:#885514; --hk-tint:#faeedb; --hk-action-text:#fff;
 	background:var(--hk-bg); color:var(--hk-text); min-height:calc(100vh - 100px);
 	border:1px solid var(--hk-border); border-radius:8px; overflow:hidden; font:14px/1.5 system-ui,sans-serif;
 	color-scheme:light;
 }
 #wphogkit-root .hk-app[data-theme=dark] {
-	--hk-bg:#181816; --hk-surface:#232421; --hk-alt:#2a2b27; --hk-text:#f0eee8;
-	--hk-muted:#b9b8ae; --hk-border:#41423b; --hk-accent:#e4ac65; --hk-tint:#382c1d; --hk-action-text:#20180f; color-scheme:dark;
+	--hk-bg:var(--hk-dark-bg); --hk-surface:var(--hk-dark-surface); --hk-alt:var(--hk-dark-alt); --hk-text:var(--hk-dark-text);
+	--hk-muted:var(--hk-dark-muted); --hk-border:var(--hk-dark-border); --hk-control-border:var(--hk-dark-control-border); --hk-accent:var(--hk-dark-accent); --hk-tint:var(--hk-dark-tint); --hk-action-text:var(--hk-dark-action-text); color-scheme:dark;
 }
 @media (prefers-color-scheme: dark) {
 	#wphogkit-root .hk-app[data-theme=auto] {
-		--hk-bg:#181816; --hk-surface:#232421; --hk-alt:#2a2b27; --hk-text:#f0eee8;
-		--hk-muted:#b9b8ae; --hk-border:#41423b; --hk-accent:#e4ac65; --hk-tint:#382c1d; --hk-action-text:#20180f; color-scheme:dark;
+		--hk-bg:var(--hk-dark-bg); --hk-surface:var(--hk-dark-surface); --hk-alt:var(--hk-dark-alt); --hk-text:var(--hk-dark-text);
+		--hk-muted:var(--hk-dark-muted); --hk-border:var(--hk-dark-border); --hk-control-border:var(--hk-dark-control-border); --hk-accent:var(--hk-dark-accent); --hk-tint:var(--hk-dark-tint); --hk-action-text:var(--hk-dark-action-text); color-scheme:dark;
 	}
 }
 #wphogkit-root *, #wphogkit-root *::before, #wphogkit-root *::after { box-sizing:border-box; }
@@ -45,7 +47,7 @@
 #wphogkit-root .hk-catalog { display:grid; gap:12px; }
 #wphogkit-root .hk-product-group > h2 { font-size:13px; color:var(--hk-muted); padding-bottom:6px; }
 #wphogkit-root .hk-product-row p { font-size:12px; }
-#wphogkit-root .hk-button, #wphogkit-root select { display:inline-flex; align-items:center; justify-content:center; min-height:34px; padding:6px 12px; border:1px solid var(--hk-border); border-radius:5px; color:var(--hk-text); background:var(--hk-surface); font:inherit; cursor:pointer; }
+#wphogkit-root .hk-button, #wphogkit-root select { display:inline-flex; align-items:center; justify-content:center; min-height:34px; padding:6px 12px; border:1px solid var(--hk-control-border); border-radius:5px; color:var(--hk-text); background:var(--hk-surface); font:inherit; cursor:pointer; }
 #wphogkit-root select { padding-right:24px; }
 #wphogkit-root .hk-primary { background:var(--hk-accent); border-color:var(--hk-accent); color:var(--hk-action-text); font-weight:600; }
 #wphogkit-root button:disabled { opacity:.55; cursor:default; }

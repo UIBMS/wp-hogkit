@@ -1,8 +1,15 @@
 {
   "name": "wp-hogkit",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "scripts": {
-    "check": "node --check assets/admin/admin.js && node --test tests/admin.test.cjs"
+    "check": "node --check assets/admin/admin.js && node --test tests/admin.test.cjs",
+    "lint": "eslint assets/admin/admin.js && stylelint assets/admin/admin.css",
+    "test:browser": "node tests/browser.test.mjs"
+  },
+  "devDependencies": {
+    "eslint": "10.17.0",
+    "playwright": "1.66.0",
+    "stylelint": "18.2.0"
   }
 }

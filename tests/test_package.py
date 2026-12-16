@@ -13,6 +13,8 @@ class PackageTest(unittest.TestCase):
         main = ROOT / "wp-hogkit.php"
         version = re.search(r"^ \* Version: ([0-9.]+)$", main.read_text(), re.M).group(1)
         self.assertIn(f"Stable tag: {version}", (ROOT / "readme.txt").read_text())
+        self.assertIn(f"define( \'WPHOGKIT_VERSION\', \'{version}\' )", main.read_text())
+        self.assertIn(f'\"version\": \"{version}\"', (ROOT / "package.json").read_text())
         with tempfile.TemporaryDirectory() as tmp:
             a = Path(tmp) / "a" / f"wp-hogkit-{version}.zip"
             b = Path(tmp) / "b" / f"wp-hogkit-{version}.zip"

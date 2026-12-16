@@ -12,3 +12,9 @@ add_filter( 'pre_http_request', static function ( $preempt ) {
 	}
 	return new WP_Error( 'hogkit_ci_offline', 'External HTTP disabled for the isolated fixture.' );
 }, PHP_INT_MAX );
+
+// Test-only authenticated endpoint so a denied editor can submit its OWN
+// valid nonce rather than merely failing a cross-user nonce check.
+add_action( 'admin_post_hogkit_ci_appearance_nonce', static function () {
+	wp_send_json( array( 'nonce' => wp_create_nonce( 'wphogkit_save_appearance' ) ) );
+} );
