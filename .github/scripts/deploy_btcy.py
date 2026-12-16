@@ -165,8 +165,17 @@ def upload_via_ftps(zip_path, host, username, password, remote_path, port):
         return uploaded
     except DeployFailure:
         raise
-    except ssl.SSLCertVerificationError:
-        raise DeployFailure("FTPS server certificate verification failed; no unencrypted fallback was attempted.")
+    except ssl.SSLCertVerificationError as error:
+        detail = str(getattr(error, "verify_message", "")).lower()
+        if "hostname" in detail or "doesn't match" in detail:
+            message = "The FTPS certificate hostname does not match FTP_HOST; use the hostname specified by the hosting provider."
+        elif "expired" in detail:
+            message = "The FTPS server certificate has expired; the hosting provider must renew it."
+        elif "self signed" in detail or "self-signed" in detail or "issuer" in detail:
+            message = "The FTPS server certificate chain is not trusted; the hosting provider must supply a valid certificate chain."
+        else:
+            message = "The FTPS server certificate could not be verified; no credentials were sent and no unencrypted fallback was attempted."
+        raise DeployFailure(message)
     except Exception:
         messages = {
             "connection or TLS negotiation": "FTPS connection or TLS negotiation failed; check the host, port and TLS mode.",
