@@ -1,6 +1,6 @@
 {
   "name": "wp-hogkit",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "private": true,
   "scripts": {
     "check": "node --check assets/admin/admin.js && node --test tests/admin.test.cjs",
