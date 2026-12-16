@@ -68,6 +68,42 @@ final class Transport {
 		return Result::Verified;
 	}
 
+	/** Fetch only the public browser token from the authenticated project record. */
+	public function project_token( #[\SensitiveParameter] Profile $profile ): ?string {
+		$url = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/';
+		try {
+			$response = wp_safe_remote_get(
+				$url,
+				array(
+					'timeout'             => 10,
+					'redirection'         => 0,
+					'sslverify'           => true,
+					'reject_unsafe_urls'  => true,
+					'limit_response_size' => self::MAX_RESPONSE,
+					'cookies'             => array(),
+					'user-agent'          => 'WP HogKit/' . WPHOGKIT_VERSION,
+					'headers'             => array(
+						'Authorization' => 'Bearer ' . $profile->bearer(),
+						'Accept'        => 'application/json',
+					),
+				)
+			);
+		} catch ( \Throwable $error ) {
+			return null;
+		}
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			return null;
+		}
+		$type = wp_remote_retrieve_header( $response, 'content-type' );
+		$body = wp_remote_retrieve_body( $response );
+		if ( ! is_string( $type ) || 'application/json' !== strtolower( trim( explode( ';', $type, 2 )[0] ) ) || strlen( $body ) >= self::MAX_RESPONSE ) {
+			return null;
+		}
+		$data  = json_decode( $body, true, 16 );
+		$token = is_array( $data ) ? ( $data['api_token'] ?? null ) : null;
+		return is_string( $token ) && TrackingToken::valid( $token ) ? $token : null;
+	}
+
 	/** Run a single bounded, read-only HogQL query supplied by bundled code. */
 	public function query( #[\SensitiveParameter] Profile $profile, string $hogql ): QueryResponse {
 		$url = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/query/';
@@ -114,11 +150,13 @@ final class Transport {
 				match ( true ) {
 					401 === $status => 'unauthorized',
 					403 === $status => 'forbidden',
+					404 === $status => 'not_found',
 					429 === $status => 'throttled',
 					$status >= 300 && $status < 400 => 'redirect',
 					$status >= 500 && $status < 600 => 'remote_error',
 					default => 'query_failed',
-				}
+				},
+				$status
 			);
 		}
 		$type = wp_remote_retrieve_header( $response, 'content-type' );
