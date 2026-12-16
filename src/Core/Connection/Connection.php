@@ -125,6 +125,18 @@ final class Connection {
 		return $this->transport->web_analytics_digest( $opened['profile'], $days );
 	}
 
+	/** Manually verify actual recent pageviews for this site's configured host. */
+	public function verify_pageviews(): AnalyticsResponse {
+		$record = get_option( Identifiers::CONNECTION_OPTION, null );
+		try {
+			$profile = Vault::open( $record )['profile'];
+		} catch ( \Throwable $error ) {
+			return AnalyticsResponse::failure( 'connection_locked' );
+		}
+		$host = wp_parse_url( home_url(), PHP_URL_HOST );
+		return is_string( $host ) ? $this->transport->verify_pageviews( $profile, strtolower( $host ) ) : AnalyticsResponse::failure( 'invalid_site_host' );
+	}
+
 	public function disconnect(): Result {
 		$record = get_option( Identifiers::CONNECTION_OPTION, null );
 		if ( null === $record ) {

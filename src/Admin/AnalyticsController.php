@@ -39,8 +39,19 @@ final class AnalyticsController {
 		} catch ( \Throwable $error ) {
 			wp_send_json_error( array( 'code' => 'settings_unavailable' ), 503 );
 		}
+		$operation = isset( $_POST['operation'] ) && is_string( $_POST['operation'] ) ? sanitize_text_field( wp_unslash( $_POST['operation'] ) ) : 'report';
+		if ( 'verify' === $operation ) {
+			$result = ( new Connection() )->verify_pageviews();
+			if ( ! $result->ok ) {
+				wp_send_json_error( array( 'code' => $result->error, 'http_status' => $result->http_status ), 502 );
+			}
+			wp_send_json_success( $result->data );
+		}
+		if ( 'report' !== $operation ) {
+			wp_send_json_error( array( 'code' => 'invalid_request' ), 400 );
+		}
 		$days = isset( $_POST['days'] ) && is_string( $_POST['days'] ) ? sanitize_text_field( wp_unslash( $_POST['days'] ) ) : '';
-		if ( ! in_array( $days, array( '7', '30', '90' ), true ) ) {
+		if ( ! in_array( $days, array( '1', '7', '30', '90' ), true ) ) {
 			wp_send_json_error( array( 'code' => 'invalid_range' ), 400 );
 		}
 		$result = ( new AnalyticsService( new Connection() ) )->report( (int) $days, Settings::read()->cache_bytes );

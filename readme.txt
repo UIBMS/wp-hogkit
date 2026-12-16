@@ -3,7 +3,7 @@ Contributors: uibms
 Tags: analytics, posthog, dashboard
 Requires at least: 6.9
 Requires PHP: 8.3
-Stable tag: 0.0.9
+Stable tag: 0.0.10
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,7 +15,7 @@ WP HogKit provides a modular PostHog integration. Enable Web Analytics in Produc
 
 == External services ==
 
-When an administrator verifies or tests a connection, the WordPress server sends the scoped server API key in an HTTPS Authorization header to the selected PostHog EU or US Cloud API; the project ID is included in the URL. HogKit uses the authenticated project response to store only the public `phc_` project token. The private server API key is encrypted locally and never returned to the browser. When Web Analytics is enabled and a matching public token is available, the browser loads PostHog's JavaScript from the regional PostHog asset host and sends pageview and autocapture events to the regional ingestion host. These events can include page URLs, referrers, browser/device metadata and interaction data as configured by PostHog. The public token is designed for browser use and cannot read analytics data. Reports load automatically when an administrator opens the enabled, connected Analytics screen or changes the reporting period. There is no background polling. HogKit calls PostHog's read-only Web Analytics weekly digest endpoint, receives aggregate metrics and summary lists, and caches the result locally for up to five minutes within the configured cache limit. HogKit does not yet provide consent management. Configure your site's privacy notice and consent controls as required, or keep Web Analytics disabled until collection is permitted. The service is independent of UIBMS: https://posthog.com/terms and https://posthog.com/privacy. No UIBMS service or telemetry.
+When an administrator verifies or tests a connection, the WordPress server sends the scoped server API key in an HTTPS Authorization header to the selected PostHog EU or US Cloud API; the project ID is included in the URL. HogKit uses the authenticated project response to store only the public `phc_` project token. The private server API key is encrypted locally and never returned to the browser. When Web Analytics is enabled and a matching public token is available, the browser loads PostHog's JavaScript from the regional PostHog asset host and sends pageview and autocapture events to the regional ingestion host. These events can include page URLs, referrers, browser/device metadata and interaction data as configured by PostHog. The public token is designed for browser use and cannot read analytics data. Reports load automatically when an administrator opens the enabled, connected Analytics screen or changes the reporting period. There is no background polling. The optional Verify tracking action runs a single aggregate Query API request for the configured site hostname and past 24 hours, only when requested by an administrator. This requires query:read; it does not expose or store raw events. HogKit calls PostHog's read-only Web Analytics weekly digest endpoint, receives aggregate metrics and summary lists, and caches the result locally for up to five minutes within the configured cache limit. HogKit does not yet provide consent management. Configure your site's privacy notice and consent controls as required, or keep Web Analytics disabled until collection is permitted. The service is independent of UIBMS: https://posthog.com/terms and https://posthog.com/privacy. No UIBMS service or telemetry.
 
 == Connection setup ==
 
@@ -26,6 +26,12 @@ Use HTTPS for WordPress administration and a dedicated PostHog personal or servi
 Install the plugin ZIP in a single-site WordPress installation with WordPress 6.9+ and PHP 8.3+. Activate and open HogKit. Multisite is not supported in this foundation. Deactivation retains local settings, encrypted connection, product intent, aggregate cache and appearance preference. Uninstall on a supported single site removes recognized HogKit records and capabilities. Historical analytics storage is not implemented.
 
 == Changelog ==
+
+= 0.0.10 =
+* Add Yesterday to the completed-day reports and explain when no sessions were recorded; move technical notes into expandable report information.
+* Align the SDK bootstrap with PostHog’s official WordPress snippet and enqueue through one WordPress script handle.
+* Distinguish tracking configuration from successful ingestion. Add explicit site-host pageview verification for the past 24 hours (optional query:read permission); no recurring Query API calls.
+* Link to PostHog for today's live reporting.
 
 = 0.0.9 =
 * Use PostHog's supported Web Analytics digest API with its dedicated web_analytics:read scope instead of running recurring HogQL through the Query API.

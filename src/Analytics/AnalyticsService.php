@@ -11,7 +11,7 @@ namespace WPHogKit\Analytics;
 use WPHogKit\Core\Connection\Connection;
 
 final class AnalyticsService {
-	public const RANGES = array( 7, 30, 90 );
+	public const RANGES = array( 1, 7, 30, 90 );
 
 	public function __construct( private readonly Connection $connection = new Connection() ) {}
 
@@ -63,10 +63,10 @@ final class AnalyticsService {
 			$current        = self::metric_value( $current_value, $kind );
 			$previous       = null === $previous_value ? null : self::metric_value( $previous_value, $kind );
 			if ( null === $current && 'ratio' === $kind && 0 === ( $metrics['sessions'] ?? null ) ) {
-				$current = 0.0;
+				$current = '—';
 			}
 			if ( null === $previous && 'ratio' === $kind && 0 === ( $comparison['sessions']['previous'] ?? null ) ) {
-				$previous = 0.0;
+				$previous = '—';
 			}
 			if ( null === $current || ( null !== $previous_value && null === $previous ) ) {
 				return null;
@@ -91,7 +91,7 @@ final class AnalyticsService {
 		$notes    = array();
 		if ( isset( $metadata['notes'] ) && is_array( $metadata['notes'] ) && array_is_list( $metadata['notes'] ) ) {
 			foreach ( array_slice( $metadata['notes'], 0, 10 ) as $note ) {
-				$text = self::text( $note, 240 );
+				$text = self::text( $note, 600 );
 				if ( null !== $text ) {
 					$notes[] = $text;
 				}
