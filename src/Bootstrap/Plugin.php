@@ -1,35 +1,26 @@
 <?php
 /**
- * Admin-only composition root.
+ * Admin-only composition root. No storage reads on unrelated admin/AJAX.
  *
  * @package WPHogKit
  */
 
+declare(strict_types=1);
+
 namespace WPHogKit\Bootstrap;
 
 use WPHogKit\Admin\AdminPage;
-use WPHogKit\Core\Storage\Settings;
-
-defined( 'ABSPATH' ) || exit;
+use WPHogKit\Admin\AppearanceController;
 
 final class Plugin {
 	private static bool $booted = false;
 
 	public static function boot(): void {
-		if ( self::$booted || ! is_admin() || is_multisite() ) {
+		if ( self::$booted || ! is_admin() || is_multisite() || wp_doing_ajax() ) {
 			return;
 		}
 		self::$booted = true;
-		if ( ! Settings::is_ready() ) {
-			add_action( 'admin_notices', array( self::class, 'schema_notice' ) );
-			return;
-		}
 		( new AdminPage() )->register();
-	}
-
-	public static function schema_notice(): void {
-		if ( current_user_can( 'manage_options' ) ) {
-			echo '<div class="notice notice-error"><p>' . esc_html__( 'WP HogKit local foundation is unavailable. Deactivate and reactivate the plugin if this is a fresh installation; otherwise review the stored schema before changing data.', 'wp-hogkit' ) . '</p></div>';
-		}
+		( new AppearanceController() )->register();
 	}
 }

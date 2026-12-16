@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WP HogKit - Toolkit for PostHog
  * Description: Modular WordPress integration for PostHog. Inactive modular foundation.
- * Version: 0.0.2
+ * Version: 0.0.3
  * Requires at least: 6.9
  * Requires PHP: 8.3
  * Author: UIBMS
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WPHOGKIT_VERSION', '0.0.2' );
+define( 'WPHOGKIT_VERSION', '0.0.3' );
 define( 'WPHOGKIT_FILE', __FILE__ );
 
 /**
@@ -24,21 +24,40 @@ define( 'WPHOGKIT_FILE', __FILE__ );
  *
  * @return string Empty when the environment is eligible.
  */
-function wphogkit_environment_error() {
+function wphogkit_environment_issue() {
 	global $wp_version;
 	if ( version_compare( PHP_VERSION, '8.3', '<' ) ) {
-		return __( 'WP HogKit requires PHP 8.3 or later.', 'wp-hogkit' );
+		return 'php';
 	}
 	if ( ! isset( $wp_version ) || version_compare( $wp_version, '6.9', '<' ) ) {
-		return __( 'WP HogKit requires WordPress 6.9 or later.', 'wp-hogkit' );
+		return 'WordPress';
 	}
 	if ( is_multisite() ) {
-		return __( 'WP HogKit multisite support is not available in this foundation version.', 'wp-hogkit' );
+		return 'multisite';
 	}
 	if ( ! is_readable( __DIR__ . '/src/Bootstrap/Autoloader.php' ) ) {
-		return __( 'WP HogKit files are incomplete. Reinstall the plugin package.', 'wp-hogkit' );
+		return 'files';
 	}
 	return '';
+}
+
+/**
+ * Translate only during activation or rendering the admin notice, not when
+ * plugins are first included.
+ */
+function wphogkit_environment_message( $issue ) {
+	switch ( $issue ) {
+		case 'php':
+			return __( 'WP HogKit requires PHP 8.3 or later.', 'wp-hogkit' );
+		case 'WordPress':
+			return __( 'WP HogKit requires WordPress 6.9 or later.', 'wp-hogkit' );
+		case 'multisite':
+			return __( 'WP HogKit multisite support is not available in this foundation version.', 'wp-hogkit' );
+		case 'files':
+			return __( 'WP HogKit files are incomplete. Reinstall the plugin package.', 'wp-hogkit' );
+		default:
+			return '';
+	}
 }
 
 /** Load namespaced implementation only on an eligible host. */
@@ -49,12 +68,16 @@ function wphogkit_load_core() {
 
 /** Initialize only the minimal local foundation. No remote requests or jobs. */
 function wphogkit_activate( $network_wide = false ) {
-	$error = wphogkit_environment_error();
+	$error = wphogkit_environment_issue();
 	if ( $network_wide || '' !== $error ) {
-		wp_die( esc_html( $error ? $error : __( 'Network activation is not supported.', 'wp-hogkit' ) ) );
+		wp_die( esc_html( $error ? wphogkit_environment_message( $error ) : __( 'Network activation is not supported.', 'wp-hogkit' ) ) );
 	}
 	wphogkit_load_core();
-	\WPHogKit\Core\Storage\Lifecycle::activate();
+	try {
+		\WPHogKit\Core\Storage\Lifecycle::activate();
+	} catch ( Throwable $error ) {
+		wp_die( esc_html__( 'WP HogKit could not initialize its local settings. Existing records were not overwritten.', 'wp-hogkit' ) );
+	}
 }
 
 /** Foundation owns no schedules or capture; leave settings intact. */
@@ -67,9 +90,9 @@ function wphogkit_environment_notice() {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
-	$error = wphogkit_environment_error();
+	$error = wphogkit_environment_issue();
 	if ( '' !== $error ) {
-		echo '<div class="notice notice-error"><p>' . esc_html( $error ) . '</p></div>';
+		echo '<div class="notice notice-error"><p>' . esc_html( wphogkit_environment_message( $error ) ) . '</p></div>';
 	}
 }
 
@@ -77,8 +100,8 @@ register_activation_hook( __FILE__, 'wphogkit_activate' );
 register_deactivation_hook( __FILE__, 'wphogkit_deactivate' );
 
 // No operational hooks, SDK, database reads/writes or assets in ordinary frontend requests.
-if ( is_admin() ) {
-	if ( '' !== wphogkit_environment_error() ) {
+if ( is_admin() && ! wp_doing_ajax() ) {
+	if ( '' !== wphogkit_environment_issue() ) {
 		add_action( 'admin_notices', 'wphogkit_environment_notice' );
 		add_action( 'network_admin_notices', 'wphogkit_environment_notice' );
 	} else {

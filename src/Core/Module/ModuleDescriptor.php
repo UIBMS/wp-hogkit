@@ -5,13 +5,19 @@
  * @package WPHogKit
  */
 
-namespace WPHogKit\Core\Module;
+declare(strict_types=1);
 
-defined( 'ABSPATH' ) || exit;
+namespace WPHogKit\Core\Module;
 
 final readonly class ModuleDescriptor {
 	public const CONTRACT = 1;
 
+	/**
+	 * @param list<string> $dependencies Hard dependencies.
+	 * @param list<string> $operations Allowlisted operation IDs.
+	 * @param list<string> $collection_categories Declared collection categories.
+	 * @param list<string> $workspaces Declared admin workspace IDs.
+	 */
 	public function __construct(
 		public string $id,
 		public string $name,

@@ -6,17 +6,17 @@ const test = require('node:test');
 const source = fs.readFileSync(path.join(__dirname, '../assets/admin/admin.js'), 'utf8');
 const links = Object.fromEntries(['overview','products','settings','diagnostics'].map(v=>[v, '/wp-admin/admin.php?page=wp-hogkit&view='+v]));
 const plannedProduct = {id:'web-analytics',name:'Web Analytics',description:'Website traffic and audience reports',group:'analytics',implementation:'planned',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'planned'};
-const config = {productGroups:{analytics:'Analytics'},products:[plannedProduct],enabledCount:0,version:'0.0.2',view:'overview',appearance:'auto',links,actionUrl:'/wp-admin/admin-post.php',nonce:'fixture',storage:{cache_bytes:2000000,diagnostics_bytes:1000000,history_bytes:50000000}};
-function mount(view, patch={}) {
+const config = {productGroups:{analytics:'Analytics'},products:[plannedProduct],enabledCount:0,contract:1,version:'0.0.3',view:'overview',appearance:'auto',links,appearanceAction:{url:'/wp-admin/admin-post.php',nonce:'fixture'},storage:{cache_bytes:2000000,diagnostics_bytes:1000000,history_bytes:50000000}};
+function mount(view, patch={}, raw=undefined) {
 	let tree;
-	const node={dataset:{config:JSON.stringify({...config,view,...patch})}};
+	const node={dataset:{config:raw === undefined ? JSON.stringify({...config,view,...patch}) : raw}};
 	const element = {
 		createElement(type, props, ...children) {return typeof type==='function' ? type(props||{}) : {type,props:props||{},children:children.flat(Infinity)};},
 		useState(initial){return [initial,()=>{}];},
 		createRoot(){return {render(value){tree=value;}};}
 	};
 	const wp={element,i18n:{__:s=>s}};
-	const sandbox={document:{getElementById:()=>node},window:{wp},wp};
+	const sandbox={document:{getElementById:()=>node},window:{wp,location:{href:'https://test.invalid/wp-admin/admin.php',origin:'https://test.invalid'}},wp,URL};
 	vm.runInNewContext(source,sandbox);
 	return {tree,node};
 }
@@ -54,7 +54,7 @@ test('appearance form has nonce, correct action and persisted selection',()=>{
 	assert.equal(tree.props['data-theme'],'dark');
 	let form, nonce, select, btn;
 	walk(tree,n=>{if(n.type==='form')form=n;if(n.props.name==='_wpnonce')nonce=n;if(n.type==='select')select=n;if(n.type==='button'&&n.props.type==='submit')btn=n;});
-	assert.equal(form.props.action,config.actionUrl);assert.equal(nonce.props.value,'fixture');assert.equal(select.props.value,'dark');assert.equal(btn.props.disabled,true);
+	assert.equal(form.props.action,'https://test.invalid/wp-admin/admin-post.php');assert.equal(nonce.props.value,'fixture');assert.equal(select.props.value,'dark');assert.equal(btn.props.disabled,true);
 });
 test('unpermitted or unknown views fall back to overview',()=>{
 	const {tree}=mount('settings',{links:{overview:links.overview,products:links.products}});
@@ -80,7 +80,7 @@ test('catalog exposes distinct runtime states without activation controls',()=>{
 		['enabled','active','ready','Admin ready']
 	];
 	for(const [intent,adminRuntime,reason,label] of variants){
-		const {tree}=mount('products',{products:[{...plannedProduct,implementation:'installed',intent,adminRuntime,reason}]});
+		const {tree}=mount('products',{products:[{...plannedProduct,implementation:'installed',intent,adminRuntime,reason}],enabledCount:intent==='enabled'?1:0});
 		assert.match(stringify(tree),new RegExp(label));
 		let inputs=0;walk(tree,n=>{if(n.type==='input'&&n.props.type==='checkbox')inputs++;});assert.equal(inputs,0);
 	}
@@ -90,4 +90,36 @@ test('missing catalog and count are unavailable, not fabricated',()=>{
 	assert.match(stringify(tree),/Product catalog unavailable/);
 	assert.match(stringify(tree),/Product status unavailable/);
 	assert.doesNotMatch(stringify(tree),/No enabled products/);
+});
+
+test('malformed or unsupported bootstrap fails with a safe message',()=>{
+	for(const raw of ['null','{bad','[]','42','"text"','{}']){
+		const {node,tree}=mount('overview',{},raw);
+		assert.equal(tree,undefined);
+		assert.match(node.textContent,/configuration could not be loaded/);
+	}
+	for(const patch of [{contract:2},{links:undefined},{links:{...links,products:'javascript:alert(1)'}},{links:{...links,overview:'https://other.invalid/'}}]){
+		assert.match(mount('overview',patch).node.textContent,/configuration could not be loaded/);
+	}
+});
+test('invalid catalog is unavailable rather than throwing or showing false counts',()=>{
+	for(const patch of [{products:[null]},{products:[{}]},{products:[plannedProduct,plannedProduct]},{productGroups:{other:'Other'}},{enabledCount:42}]){
+		const s=stringify(mount('products',patch).tree);
+		assert.match(s,/Product catalog unavailable/);
+		assert.match(s,/Product status unavailable/);
+		assert.doesNotMatch(s,/No enabled products/);
+	}
+});
+test('missing or malformed storage has honest recoverable message',()=>{
+	for(const storage of [undefined,null,{}, {cache_bytes:-1, diagnostics_bytes:1, history_bytes:2},{cache_bytes:'2',diagnostics_bytes:1,history_bytes:2}]){
+		const s=stringify(mount('settings',{storage}).tree);
+		assert.match(s,/Storage configuration unavailable/);
+		assert.doesNotMatch(s,/NaN/);
+	}
+});
+test('appearance form only exists with a valid same-origin action and nonce',()=>{
+	for(const appearanceAction of [undefined,null,{url:'javascript:alert(1)',nonce:'fixture'},{url:'https://other.invalid/',nonce:'fixture'},{url:'/admin-post.php',nonce:''}]){
+		let formCount=0;walk(mount('overview',{appearanceAction}).tree,n=>{if(n.type==='form')formCount++});
+		assert.equal(formCount,0);
+	}
 });

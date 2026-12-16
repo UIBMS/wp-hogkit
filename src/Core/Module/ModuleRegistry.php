@@ -5,13 +5,16 @@
  * @package WPHogKit
  */
 
+declare(strict_types=1);
+
 namespace WPHogKit\Core\Module;
 
-defined( 'ABSPATH' ) || exit;
-
 final class ModuleRegistry {
+	/** @var array<string,ModuleDescriptor> */
 	private array $descriptors = array();
+	/** @var array<string,\Closure> */
 	private array $factories;
+	/** @var list<string> */
 	private array $ordered = array();
 
 	/**
@@ -19,6 +22,9 @@ final class ModuleRegistry {
 	 * @param array<string, \Closure> $factories Internal lazy factories, keyed by ID.
 	 */
 	public function __construct( array $descriptors, array $factories = array() ) {
+		if ( ! array_is_list( $descriptors ) ) {
+			throw new \InvalidArgumentException( 'invalid_module_catalog' );
+		}
 		$workspace_ids = array();
 		foreach ( $descriptors as $descriptor ) {
 			if ( ! $descriptor instanceof ModuleDescriptor || isset( $this->descriptors[ $descriptor->id ] ) ) {
@@ -41,8 +47,8 @@ final class ModuleRegistry {
 			}
 		}
 		$this->factories = $factories;
-		$visiting = array();
-		$visited = array();
+		$visiting        = array();
+		$visited         = array();
 		foreach ( array_keys( $this->descriptors ) as $id ) {
 			$this->visit( $id, $visiting, $visited );
 		}
@@ -63,10 +69,11 @@ final class ModuleRegistry {
 			$this->visit( $dependency, $visiting, $visited );
 		}
 		unset( $visiting[ $id ] );
-		$visited[ $id ] = true;
+		$visited[ $id ]  = true;
 		$this->ordered[] = $id;
 	}
 
+	/** @return array<string,ModuleDescriptor> */
 	public function all(): array {
 		return $this->descriptors;
 	}
@@ -75,6 +82,12 @@ final class ModuleRegistry {
 		return $this->descriptors[ $id ] ?? null;
 	}
 
+	/** Find an ID already validated by the registry. */
+	public function require_descriptor( string $id ): ModuleDescriptor {
+		return $this->find( $id ) ?? throw new \InvalidArgumentException( 'unknown_module' );
+	}
+
+	/** @return list<string> */
 	public function ordered_ids(): array {
 		return $this->ordered;
 	}

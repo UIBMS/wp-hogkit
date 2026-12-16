@@ -5,15 +5,15 @@
  * @package WPHogKit
  */
 
-namespace WPHogKit\Core\Storage;
+declare(strict_types=1);
 
-defined( 'ABSPATH' ) || exit;
+namespace WPHogKit\Core\Storage;
 
 final class Preferences {
 	public const THEMES = array( 'auto', 'light', 'dark' );
 
 	public static function meta_key(): string {
-		return 'wphogkit_preferences_' . (int) get_current_network_id() . '_' . (int) get_current_blog_id();
+		return Identifiers::preference_key();
 	}
 
 	public static function appearance( int $user_id ): string {
@@ -32,6 +32,8 @@ final class Preferences {
 			return true;
 		}
 		$prefs['appearance'] = $appearance;
-		return false !== update_user_meta( $user_id, self::meta_key(), $prefs );
+		$result              = update_user_meta( $user_id, self::meta_key(), $prefs );
+		$saved               = get_user_meta( $user_id, self::meta_key(), true );
+		return false !== $result || ( is_array( $saved ) && ( $saved['appearance'] ?? null ) === $appearance );
 	}
 }

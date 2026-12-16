@@ -15,7 +15,7 @@ function hogkit_assert( $condition, $message ) {
 }
 
 hogkit_assert( is_plugin_active( 'wp-hogkit/wp-hogkit.php' ), 'Plugin not active.' );
-hogkit_assert( '0.0.2' === WPHOGKIT_VERSION, 'Wrong version.' );
+hogkit_assert( '0.0.3' === WPHOGKIT_VERSION, 'Wrong version.' );
 hogkit_assert( ! class_exists( 'WPHogKit\\Bootstrap\\Plugin', false ), 'Core loaded outside admin context.' );
 wphogkit_load_core();
 hogkit_assert( \WPHogKit\Core\Storage\Settings::is_ready(), 'Settings missing/malformed.' );
@@ -25,7 +25,7 @@ hogkit_assert( 1000000 === $settings['storage']['diagnostics_bytes'], 'Wrong dia
 hogkit_assert( 50000000 === $settings['storage']['history_bytes'], 'Wrong historical default.' );
 hogkit_assert( false === $settings['storage']['history_enabled'] && false === $settings['storage']['scheduled_sync'], 'History/jobs unexpectedly enabled.' );
 hogkit_assert( false === $settings['collection_enabled'] && array() === $settings['modules'], 'Collection or module unexpectedly enabled.' );
-$manager = new \WPHogKit\Core\Module\ModuleManager( \WPHogKit\Core\Module\Catalog::registry(), \WPHogKit\Core\Storage\Settings::module_intent() );
+$manager = new \WPHogKit\Core\Module\ModuleManager( \WPHogKit\Core\Module\Catalog::registry(), \WPHogKit\Core\Storage\Settings::read()->module_intent() );
 $manager->boot_admin();
 hogkit_assert( 21 === count( $manager->products() ) && 0 === $manager->enabled_count() && array() === $manager->workspaces(), 'Unexpected product catalog/runtime state.' );
 foreach ( $manager->products() as $product ) {
@@ -33,7 +33,7 @@ foreach ( $manager->products() as $product ) {
 }
 $admin = get_role( 'administrator' );
 $editor = get_role( 'editor' );
-foreach ( \WPHogKit\Core\Storage\Lifecycle::CAPS as $cap ) {
+foreach ( \WPHogKit\Core\Storage\Identifiers::CAPABILITIES as $cap ) {
 	hogkit_assert( $admin->has_cap( $cap ) && ! $editor->has_cap( $cap ), 'Unexpected capability grant.' );
 }
 $user = get_user_by( 'login', 'hogkit-admin' );
@@ -54,4 +54,14 @@ foreach ( _get_cron_array() as $hooks ) {
 	}
 }
 hogkit_assert( false === get_option( 'wphogkit_secret_envelope', false ), 'Unexpected secret envelope.' );
+$viewer = get_user_by( 'login', 'hogkit-viewer' );
+hogkit_assert( $viewer instanceof WP_User, 'Missing viewer fixture.' );
+$viewer->add_cap( 'manage_options' );
+$viewer->add_cap( \WPHogKit\Core\Storage\Identifiers::VIEW_DASHBOARD );
+// Simulate the predecessor schema in this isolated installation. Upgrade must
+// happen via the authorized HogKit page, not another activation.
+$settings['storage']['cache_bytes'] = 3000000;
+update_option( 'wphogkit_settings', $settings, false );
+update_option( 'wphogkit_schema_version', 1, false );
+hogkit_assert( ! \WPHogKit\Core\Storage\Settings::is_ready(), 'Legacy schema unexpectedly treated as current.' );
 WP_CLI::success( 'Foundation activation, settings, default-deny policies, role isolation, preference validation, no custom tables/jobs/credentials.' );

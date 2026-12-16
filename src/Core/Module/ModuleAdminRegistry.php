@@ -5,11 +5,12 @@
  * @package WPHogKit
  */
 
+declare(strict_types=1);
+
 namespace WPHogKit\Core\Module;
 
-defined( 'ABSPATH' ) || exit;
-
 final class ModuleAdminRegistry {
+	/** @var array<string,array{id:string,label:string,module:string}> */
 	private array $workspaces = array();
 
 	public function __construct( private readonly ModuleDescriptor $descriptor ) {}
@@ -19,12 +20,13 @@ final class ModuleAdminRegistry {
 			throw new \InvalidArgumentException( 'invalid_workspace_registration' );
 		}
 		$this->workspaces[ $id ] = array(
-			'id'    => $id,
-			'label' => $label,
+			'id'     => $id,
+			'label'  => $label,
 			'module' => $this->descriptor->id,
 		);
 	}
 
+	/** @return list<array{id:string,label:string,module:string}> */
 	public function snapshot(): array {
 		if ( count( $this->workspaces ) !== count( $this->descriptor->workspaces ) ) {
 			throw new \RuntimeException( 'incomplete_workspace_registration' );

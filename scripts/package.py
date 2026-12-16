@@ -11,8 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = ("wp-hogkit.php", "uninstall.php", "readme.txt", "LICENSE")
 DIRS = ("src", "assets/admin", "languages")
 
+def current_version() -> str:
+    return re.search(r"^ \* Version: ([0-9.]+)$", (ROOT / "wp-hogkit.php").read_text(), re.M).group(1)
+
+
 def package(output: Path) -> str:
-    version = re.search(r"^ \* Version: ([0-9.]+)$", (ROOT / "wp-hogkit.php").read_text(), re.M).group(1)
+    version = current_version()
     if output.name != f"wp-hogkit-{version}.zip":
         raise ValueError(f"Expected wp-hogkit-{version}.zip")
     paths = [ROOT / f for f in FILES]
@@ -36,6 +40,6 @@ def package(output: Path) -> str:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=ROOT / "dist/wp-hogkit-0.0.2.zip")
+    parser.add_argument("--output", type=Path, default=ROOT / f"dist/wp-hogkit-{current_version()}.zip")
     args = parser.parse_args()
     print(package(args.output), args.output)

@@ -1,9 +1,9 @@
-name: HogKit foundation CI
+name: HogKit foundation and quality CI
 
 on:
   pull_request:
   push:
-    branches: [main, 'hk-01.6-*', 'hk-01.7*']
+    branches: [main, 'hk-01.6-*', 'hk-01.7*', 'hk-cq-*']
   workflow_dispatch:
 
 permissions:
@@ -26,8 +26,8 @@ jobs:
       - run: python3 scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: wp-hogkit-0.0.2-development
-          path: dist/wp-hogkit-0.0.2.zip
+          name: wp-hogkit-development
+          path: dist/wp-hogkit-*.zip
           if-no-files-found: error
   php-lint:
     runs-on: ubuntu-latest
@@ -43,6 +43,33 @@ jobs:
           coverage: none
       - run: find wp-hogkit.php uninstall.php src languages tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php tests/module-engine.php
+      - run: php tests/settings-lifecycle.php
+  php-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, xmlreader, tokenizer
+          tools: composer:v2
+          coverage: none
+      - run: composer validate --strict
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: composer lint:standards
+      - run: composer analyse
+      - run: composer audit --locked --no-interaction
+  js-css-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run lint
+      - run: npm audit --audit-level=high
+      - run: npm run check
   wordpress-smoke:
     runs-on: ubuntu-latest
     strategy:
@@ -76,6 +103,15 @@ jobs:
           extensions: mysqli, mbstring, curl, zip
           coverage: none
           tools: wp-cli:2.12.0
+      - uses: actions/setup-node@v4
+        if: matrix.wp == '6.9'
+        with:
+          node-version: '24'
+      - name: Install browser test tooling
+        if: matrix.wp == '6.9'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
       - name: Configure isolated paths
         run: |
           echo "WP_PATH=$RUNNER_TEMP/hogkit-wp" >> "$GITHUB_ENV"
@@ -92,9 +128,10 @@ jobs:
           wp --path="$WP_PATH" config set WP_DEBUG_LOG true --raw
           wp --path="$WP_PATH" core install --url=http://127.0.0.1:8080 --title='HogKit CI' --admin_user=hogkit-admin --admin_password=hogkit-test-only-2026 --admin_email=hogkit@example.invalid --skip-email
           wp --path="$WP_PATH" user create hogkit-editor editor@example.invalid --role=editor --user_pass=editor-test-only-2026
+          wp --path="$WP_PATH" user create hogkit-viewer viewer@example.invalid --role=subscriber --user_pass=viewer-test-only-2026
           mkdir -p "$WP_PATH/wp-content/mu-plugins"
           cp tests/no-external-http.php "$WP_PATH/wp-content/mu-plugins/hogkit-ci-block-network.php"
-          wp --path="$WP_PATH" plugin install "$GITHUB_WORKSPACE/dist/wp-hogkit-0.0.2.zip"
+          wp --path="$WP_PATH" plugin install "$GITHUB_WORKSPACE"/dist/wp-hogkit-*.zip
           wp --path="$WP_PATH" plugin activate wp-hogkit
           wp --path="$WP_PATH" eval-file "$GITHUB_WORKSPACE/tests/wp-smoke.php"
           php -S 127.0.0.1:8080 -t "$WP_PATH" > "$RUNNER_TEMP/wp-http.log" 2>&1 &
@@ -102,13 +139,18 @@ jobs:
           trap 'kill "$server_pid" || true' EXIT
           for i in {1..20}; do curl -fsS http://127.0.0.1:8080/wp-login.php >/dev/null && break; sleep 1; done
           python3 tests/wp-http.py http://127.0.0.1:8080
+          wp --path="$WP_PATH" eval-file "$GITHUB_WORKSPACE/tests/wp-post-upgrade.php"
+          if [ "$WP_VERSION" = "6.9" ]; then
+            npm run test:browser -- http://127.0.0.1:8080
+          fi
+          wp --path="$WP_PATH" eval-file "$GITHUB_WORKSPACE/tests/wp-post-upgrade.php"
           wp --path="$WP_PATH" plugin deactivate wp-hogkit
           wp --path="$WP_PATH" option get wphogkit_schema_version
           wp --path="$WP_PATH" plugin activate wp-hogkit
-          wp --path="$WP_PATH" eval 'wphogkit_load_core(); $u=get_user_by("login","hogkit-admin"); if ("light" !== \WPHogKit\Core\Storage\Preferences::appearance($u->ID)) { WP_CLI::error("Preference not retained"); }'
+          wp --path="$WP_PATH" eval 'wphogkit_load_core(); $u=get_user_by("login","hogkit-admin"); if ("light" !== \WPHogKit\Core\Storage\Preferences::appearance($u->ID) || 3000000 !== \WPHogKit\Core\Storage\Settings::read()->cache_bytes) { WP_CLI::error("Preference not retained"); }'
           wp --path="$WP_PATH" option add hogkit_ci_unrelated keep
           wp --path="$WP_PATH" plugin uninstall wp-hogkit --deactivate
-          wp --path="$WP_PATH" eval 'if (false !== get_option("wphogkit_settings", false) || false !== get_option("wphogkit_schema_version", false) || get_role("administrator")->has_cap("wphogkit_view_dashboard") || "keep" !== get_option("hogkit_ci_unrelated")) { WP_CLI::error("Uninstall failed or affected unrelated data"); } $u=get_user_by("login","hogkit-admin"); if (get_user_meta($u->ID,"wphogkit_preferences_1_1",true)) { WP_CLI::error("Preference not removed"); }'
+          wp --path="$WP_PATH" eval 'if (false !== get_option("wphogkit_settings", false) || false !== get_option("wphogkit_schema_version", false) || (get_role("administrator")->has_cap("wphogkit_view_dashboard") || get_role("administrator")->has_cap("wphogkit_manage_settings") || get_role("administrator")->has_cap("wphogkit_view_diagnostics")) || "keep" !== get_option("hogkit_ci_unrelated")) { WP_CLI::error("Uninstall failed or affected unrelated data"); } $u=get_user_by("login","hogkit-admin"); if (get_user_meta($u->ID,"wphogkit_preferences_1_1",true) || get_user_meta(get_user_by("login","hogkit-viewer")->ID,"wphogkit_preferences_1_1",true)) { WP_CLI::error("Preference not removed"); }'
       - name: Show logs on failure
         if: failure()
         run: |
@@ -120,7 +162,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           python3 scripts/package.py
-          unzip -q dist/wp-hogkit-0.0.2.zip -d dist/unpacked
+          unzip -q dist/wp-hogkit-*.zip -d dist/unpacked
       - uses: wordpress/plugin-check-action@v1
         with:
           build-dir: './dist/unpacked/wp-hogkit'

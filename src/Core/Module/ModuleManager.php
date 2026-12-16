@@ -5,14 +5,16 @@
  * @package WPHogKit
  */
 
+declare(strict_types=1);
+
 namespace WPHogKit\Core\Module;
 
-defined( 'ABSPATH' ) || exit;
-
 final class ModuleManager {
+	/** @var array<string,ModuleStatus> */
 	private array $status = array();
+	/** @var list<array{id:string,label:string,module:string}> */
 	private array $workspaces = array();
-	private bool $booted = false;
+	private bool $booted      = false;
 
 	/**
 	 * @param ModuleRegistry $registry   Immutable local registry.
@@ -31,7 +33,7 @@ final class ModuleManager {
 			}
 		}
 		foreach ( array_keys( $enabled ) as $id ) {
-			foreach ( $registry->find( $id )->dependencies as $dependency ) {
+			foreach ( $registry->require_descriptor( $id )->dependencies as $dependency ) {
 				if ( ! isset( $enabled[ $dependency ] ) ) {
 					throw new \InvalidArgumentException( 'inconsistent_module_dependencies' );
 				}
@@ -45,33 +47,20 @@ final class ModuleManager {
 				throw new \InvalidArgumentException( 'invalid_module_configuration' );
 			}
 		}
-		foreach ( $registry->all() as $id => $descriptor ) {
-			$this->status[ $id ] = $this->initial_status( $descriptor );
+		if ( count( array_unique( $configured ) ) !== count( $configured ) ) {
+			throw new \InvalidArgumentException( 'duplicate_module_configuration' );
 		}
-	}
-
-	private function initial_status( ModuleDescriptor $descriptor ): array {
-		$id = $descriptor->id;
-		return array(
-			'id'             => $id,
-			'name'           => $descriptor->name,
-			'description'    => $descriptor->description,
-			'group'          => $descriptor->group,
-			'implementation' => $descriptor->installed() ? 'installed' : 'planned',
-			'intent'         => isset( $this->enabled[ $id ] ) ? 'enabled' : 'disabled',
-			'configuration' => in_array( $id, $this->configured, true ) ? 'configured' : 'incomplete',
-			'remote'        => 'unknown',
-			'collection'    => 'off',
-			'reporting'     => 'unconfigured',
-			'adminRuntime'  => 'inactive',
-			'reason'        => ! $descriptor->installed() ? 'planned' : ( isset( $this->enabled[ $id ] ) ? 'not_started' : 'disabled' ),
-		);
+		foreach ( $registry->all() as $id => $descriptor ) {
+			$this->status[ $id ] = ModuleStatus::initial( $descriptor, isset( $enabled[ $id ] ), in_array( $id, $configured, true ) );
+		}
 	}
 
 	/**
 	 * Pure local transition proposal. No module instantiation or database write.
 	 * A future authenticated controller must atomically commit the verified
 	 * snapshot before a new request boots it. Never implicitly enable or cascade.
+	 *
+	 * @return array<string,true>
 	 */
 	public function plan_transition( string $id, bool $enable ): array {
 		$descriptor = $this->registry->find( $id );
@@ -111,43 +100,44 @@ final class ModuleManager {
 			if ( ! isset( $this->enabled[ $id ] ) ) {
 				continue;
 			}
-			$descriptor = $this->registry->find( $id );
-			if ( 'configured' !== $this->status[ $id ]['configuration'] ) {
-				$this->set_runtime( $id, 'blocked', 'configuration_incomplete' );
+			$descriptor = $this->registry->require_descriptor( $id );
+			if ( ! $this->status[ $id ]->configured ) {
+				$this->set_runtime( $id, AdminRuntime::Blocked, ModuleReason::ConfigurationIncomplete );
 				continue;
 			}
 			foreach ( $descriptor->dependencies as $dependency ) {
-				if ( 'active' !== $this->status[ $dependency ]['adminRuntime'] ) {
-					$this->set_runtime( $id, 'blocked', 'dependency_inactive' );
+				if ( AdminRuntime::Active !== $this->status[ $dependency ]->runtime ) {
+					$this->set_runtime( $id, AdminRuntime::Blocked, ModuleReason::DependencyInactive );
 					continue 2;
 				}
 			}
 			try {
 				$stage = new ModuleAdminRegistry( $descriptor );
 				$this->registry->instantiate( $id )->register_admin( $stage );
-				$published = $stage->snapshot();
+				$published        = $stage->snapshot();
 				$this->workspaces = array_merge( $this->workspaces, $published );
-				$this->set_runtime( $id, 'active', 'ready' );
+				$this->set_runtime( $id, AdminRuntime::Active, ModuleReason::Ready );
 			} catch ( \Throwable $error ) {
 				// Do not expose raw exception messages or partially registered workspaces.
-				$this->set_runtime( $id, 'faulted', 'module_start_failed' );
+				$this->set_runtime( $id, AdminRuntime::Faulted, ModuleReason::StartFailed );
 			}
 		}
 	}
 
-	private function set_runtime( string $id, string $state, string $reason ): void {
-		$this->status[ $id ]['adminRuntime'] = $state;
-		$this->status[ $id ]['reason'] = $reason;
+	private function set_runtime( string $id, AdminRuntime $state, ModuleReason $reason ): void {
+		$this->status[ $id ] = $this->status[ $id ]->with_runtime( $state, $reason );
 	}
 
+	/** @return list<array<string,string>> */
 	public function products(): array {
-		return array_values( $this->status );
+		return array_values( array_map( static fn( ModuleStatus $status ): array => $status->to_array(), $this->status ) );
 	}
 
 	public function enabled_count(): int {
 		return count( $this->enabled );
 	}
 
+	/** @return list<array{id:string,label:string,module:string}> */
 	public function workspaces(): array {
 		return $this->workspaces;
 	}

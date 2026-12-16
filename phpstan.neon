@@ -1,0 +1,9 @@
+includes:
+    - vendor/szepeviktor/phpstan-wordpress/extension.neon
+parameters:
+    level: 3
+    paths:
+        - src
+        - wp-hogkit.php
+        - uninstall.php
+    tmpDir: .phpstan-cache

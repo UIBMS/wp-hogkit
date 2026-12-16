@@ -1,0 +1,37 @@
+<?php
+/**
+ * Canonical persistent identifiers. Definition-only; safe for uninstall on
+ * older PHP hosts supported by WordPress.
+ *
+ * @package WPHogKit
+ */
+
+declare(strict_types=1);
+
+namespace WPHogKit\Core\Storage;
+
+final class Identifiers {
+	public const SCHEMA_OPTION   = 'wphogkit_schema_version';
+	public const SETTINGS_OPTION = 'wphogkit_settings';
+	public const LEGACY_SCHEMA   = 1;
+	public const CURRENT_SCHEMA  = 2;
+
+	public const VIEW_DASHBOARD   = 'wphogkit_view_dashboard';
+	public const MANAGE_SETTINGS  = 'wphogkit_manage_settings';
+	public const VIEW_DIAGNOSTICS = 'wphogkit_view_diagnostics';
+	public const CAPABILITIES     = array( self::VIEW_DASHBOARD, self::MANAGE_SETTINGS, self::VIEW_DIAGNOSTICS );
+
+	public static function preference_key(): string {
+		return 'wphogkit_preferences_' . (int) get_current_network_id() . '_' . (int) get_current_blog_id();
+	}
+
+	/** @param mixed $value Stored option (WordPress may return numeric strings). */
+	public static function known_schema( $value ): bool {
+		return in_array( $value, array( self::LEGACY_SCHEMA, (string) self::LEGACY_SCHEMA, self::CURRENT_SCHEMA, (string) self::CURRENT_SCHEMA ), true );
+	}
+
+	/** @param mixed $value Stored option. */
+	public static function current_schema( $value ): bool {
+		return self::CURRENT_SCHEMA === $value || (string) self::CURRENT_SCHEMA === $value;
+	}
+}

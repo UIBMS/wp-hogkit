@@ -4,5 +4,20 @@
   "type": "wordpress-plugin",
   "license": "GPL-2.0-or-later",
   "require": { "php": ">=8.3" },
-  "autoload": { "psr-4": { "WPHogKit\\": "src/" } }
+  "require-dev": {
+    "wp-coding-standards/wpcs": "^3.0",
+    "dealerdirect/phpcodesniffer-composer-installer": "^1.0",
+    "phpstan/phpstan": "^2.1",
+    "szepeviktor/phpstan-wordpress": "^2.0"
+  },
+  "autoload": { "psr-4": { "WPHogKit\\": "src/" } },
+  "config": {
+    "allow-plugins": { "dealerdirect/phpcodesniffer-composer-installer": true },
+    "sort-packages": true
+  },
+  "scripts": {
+    "lint:standards": "phpcs --standard=phpcs.xml.dist",
+    "analyse": "phpstan analyse --no-progress --memory-limit=512M",
+    "test": ["@php tests/module-engine.php", "@php tests/settings-lifecycle.php"]
+  }
 }

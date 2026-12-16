@@ -4,6 +4,8 @@
  * Run: php tests/module-engine.php (PHP 8.3+; no WordPress or services needed).
  */
 
+declare(strict_types=1);
+
 define( 'ABSPATH', __DIR__ . '/' );
 require_once dirname( __DIR__ ) . '/src/Bootstrap/Autoloader.php';
 \WPHogKit\Bootstrap\Autoloader::register();
@@ -96,6 +98,8 @@ check( array() === $manager->plan_transition( 'alpha', false ), 'Idempotent disa
 rejects( fn() => new ModuleManager( $registry, array( 'alpha' => 'true' ) ), 'invalid_module_intent' );
 rejects( fn() => new ModuleManager( $registry, array( 'gamma' => true ) ), 'inconsistent_module_dependencies' );
 rejects( fn() => new ModuleManager( $registry, array(), array( 'unknown' ) ), 'invalid_module_configuration' );
+rejects( fn() => new ModuleManager( $registry, array(), array( 'alpha', 'alpha' ) ), 'duplicate_module_configuration' );
+rejects( fn() => new ModuleRegistry( array( 'non-list' => $a ), array( 'alpha' => $factories['alpha'] ) ), 'invalid_module_catalog' );
 $manager->boot_admin();
 $both_manager->boot_admin();
 check( array() === $events && array() === $both_manager->workspaces(), 'Disabled or unconfigured modules are never instantiated' );

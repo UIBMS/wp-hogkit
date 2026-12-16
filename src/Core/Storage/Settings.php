@@ -1,51 +1,66 @@
 <?php
 /**
- * Minimal versioned site settings, no secrets or initialized product modules.
+ * Versioned validation and read-only normalized settings.
  *
  * @package WPHogKit
  */
 
+declare(strict_types=1);
+
 namespace WPHogKit\Core\Storage;
 
-defined( 'ABSPATH' ) || exit;
-
 final class Settings {
-	public const SCHEMA_VERSION = 1;
-	public const SCHEMA_OPTION  = 'wphogkit_schema_version';
-	public const OPTION         = 'wphogkit_settings';
-
+	/** @return array{storage:array<string,mixed>,collection_enabled:false,modules:array<string,true>} */
 	public static function defaults(): array {
-		return array(
-			'storage' => array(
-				'cache_bytes'       => 2000000,
-				'diagnostics_bytes' => 1000000,
-				'history_bytes'     => 50000000,
-				'history_enabled'   => false,
-				'history_retention' => 'forever',
-				'history_on_full'   => 'stop',
-				'history_sync'      => 'manual-and-scheduled',
-				'scheduled_sync'    => false,
-			),
-			'collection_enabled' => false,
-			'modules'            => array(),
-		);
+		return ( new SettingsSnapshot( 2000000, 1000000, 50000000 ) )->to_array();
 	}
 
 	/**
-	 * Schema 1 supports only empty module intent. Do not accept modified flags
-	 * until the first product introduces a validated atomic state writer.
+	 * Normalize known fields without writing. Missing known fields use safe
+	 * defaults, but malformed values and unknown fields are never overwritten.
+	 * Collection, history, schedules and modules must remain inactive until
+	 * their own reviewed lifecycle and authorization controllers exist.
 	 */
-	public static function module_intent(): array {
-		$data = get_option( self::OPTION, false );
-		if ( ! self::is_ready() || self::defaults() !== $data ) {
-			throw new \RuntimeException( 'invalid_module_settings' );
+	public static function validate( mixed $data ): SettingsSnapshot {
+		if ( ! is_array( $data ) || ! isset( $data['storage'] ) || ! is_array( $data['storage'] ) ) {
+			throw new \InvalidArgumentException( 'invalid_settings_record' );
 		}
-		return $data['modules'];
+		$defaults = self::defaults();
+		if ( array_diff_key( $data, $defaults ) || array_diff_key( $data['storage'], $defaults['storage'] ) ) {
+			throw new \InvalidArgumentException( 'unknown_settings_field' );
+		}
+		$record  = array_replace( $defaults, $data );
+		$storage = array_replace( $defaults['storage'], $data['storage'] );
+		if ( false !== $record['collection_enabled'] || array() !== $record['modules'] ) {
+			throw new \InvalidArgumentException( 'inactive_foundation_required' );
+		}
+		foreach ( array( 'history_enabled', 'history_retention', 'history_on_full', 'history_sync', 'scheduled_sync' ) as $key ) {
+			if ( $storage[ $key ] !== $defaults['storage'][ $key ] ) {
+				throw new \InvalidArgumentException( 'unsupported_storage_policy' );
+			}
+		}
+		foreach ( array( 'cache_bytes', 'diagnostics_bytes', 'history_bytes' ) as $key ) {
+			if ( ! is_int( $storage[ $key ] ) ) {
+				throw new \InvalidArgumentException( 'invalid_storage_limit' );
+			}
+		}
+		return new SettingsSnapshot( $storage['cache_bytes'], $storage['diagnostics_bytes'], $storage['history_bytes'] );
+	}
+
+	/** Read once; never repair or migrate during a read. */
+	public static function read(): SettingsSnapshot {
+		if ( ! Identifiers::current_schema( get_option( Identifiers::SCHEMA_OPTION, null ) ) ) {
+			throw new \RuntimeException( 'unsupported_local_schema' );
+		}
+		return self::validate( get_option( Identifiers::SETTINGS_OPTION, null ) );
 	}
 
 	public static function is_ready(): bool {
-		$schema = get_option( self::SCHEMA_OPTION, false );
-		return ( (string) self::SCHEMA_VERSION === $schema || self::SCHEMA_VERSION === $schema )
-			&& self::defaults() === get_option( self::OPTION, false );
+		try {
+			self::read();
+			return true;
+		} catch ( \InvalidArgumentException | \RuntimeException $error ) {
+			return false;
+		}
 	}
 }

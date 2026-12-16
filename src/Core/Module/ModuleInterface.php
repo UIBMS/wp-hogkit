@@ -5,9 +5,9 @@
  * @package WPHogKit
  */
 
-namespace WPHogKit\Core\Module;
+declare(strict_types=1);
 
-defined( 'ABSPATH' ) || exit;
+namespace WPHogKit\Core\Module;
 
 interface ModuleInterface {
 	/**
