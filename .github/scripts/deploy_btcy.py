@@ -41,7 +41,7 @@ class SameSiteRedirect(urllib.request.HTTPRedirectHandler):
         if parsed.scheme != "https" or (parsed.hostname or "").lower() not in self.allowed_hosts:
             raise DeployFailure("A redirect outside the verified HTTPS site was refused.")
         new_request = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new_request is not None:
+        if new_request is not None and self.authorization:
             new_request.add_unredirected_header("Authorization", self.authorization)
         return new_request
 
@@ -132,8 +132,9 @@ def perform(opener, authorization, url, method="GET", body=None, headers=None):
     request_headers = {
         "Accept": "application/json, text/html;q=0.9, */*;q=0.8",
         "User-Agent": "WP-HogKit-GitHub-Actions-Deploy/0.0.5",
-        "Authorization": authorization,
     }
+    if authorization:
+        request_headers["Authorization"] = authorization
     if headers:
         request_headers.update(headers)
     request = urllib.request.Request(url, data=body, headers=request_headers, method=method)
@@ -290,10 +291,15 @@ def main():
         bool(admin_password),
         "Add the ordinary WordPress login as the WP_ADMIN_PASSWORD secret in the development environment; application passwords authorize REST requests only.",
     )
-    establish_admin_session(opener, authorization, base, username, admin_password, cookie_jar)
+    admin_opener = urllib.request.build_opener(
+        SameSiteRedirect(allowed_hosts, ""),
+        urllib.request.HTTPCookieProcessor(cookie_jar),
+        urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+    )
+    establish_admin_session(admin_opener, "", base, username, admin_password, cookie_jar)
 
     upload_page_url = urllib.parse.urljoin(base, "wp-admin/plugin-install.php?tab=upload")
-    status, final_url, content_type, page = perform(opener, authorization, upload_page_url)
+    status, final_url, content_type, page = perform(admin_opener, "", upload_page_url)
     require(status == 200, f"WordPress plugin upload screen returned HTTP {status}.")
     require("wp-login.php" not in final_url, "WordPress did not accept the application password for the upload screen.")
     page_text = page.decode("utf-8", "replace")
@@ -306,8 +312,8 @@ def main():
     upload_url = urllib.parse.urljoin(final_url, form["action"] or "update.php?action=upload-plugin")
     upload_boundary, upload_body = multipart(form["fields"], zip_path)
     status, result_url, _, result_body = perform(
-        opener,
-        authorization,
+        admin_opener,
+        "",
         upload_url,
         method="POST",
         body=upload_body,
@@ -323,7 +329,7 @@ def main():
         require(existing is not None, "WordPress requested an overwrite but HogKit was not installed before upload.")
         require(version_tuple(existing.get("version")) <= version_tuple(EXPECTED_VERSION), "Refusing an unsafe plugin overwrite.")
         overwrite_url = urllib.parse.urljoin(result_url, html.unescape(overwrite_parser.links[0]))
-        overwrite_status, overwrite_final_url, _, _ = perform(opener, authorization, overwrite_url)
+        overwrite_status, overwrite_final_url, _, _ = perform(admin_opener, "", overwrite_url)
         require(overwrite_status == 200 and "wp-login.php" not in overwrite_final_url, "WordPress could not complete the HogKit update.")
     print("WordPress plugin ZIP upload: submitted", flush=True)
 
