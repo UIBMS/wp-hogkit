@@ -312,7 +312,7 @@
 		redirect: __('PostHog redirected the report request. Check the selected region and API endpoint.', 'wp-hogkit'),
 		query_failed: __('PostHog rejected HogKit’s report query. Check the query:read scope and Query API compatibility.', 'wp-hogkit'),
 		remote_error: __('PostHog returned a server error while running the report.', 'wp-hogkit'),
-		invalid_response: __('PostHog returned an unexpected response. Check whether a server or security plugin is changing API responses.', 'wp-hogkit'),
+		invalid_response: __('HogKit could not read PostHog’s analytics result. Try again; if it continues, contact support with the plugin version.', 'wp-hogkit'),
 		wp_response: __('WordPress returned an unreadable report response. Check the site’s PHP or security logs.', 'wp-hogkit'),
 		not_connected: __('Connect a PostHog project in Settings before loading analytics.', 'wp-hogkit'),
 		connection_locked: __('The encrypted connection is unavailable. Review the vault key and reconnect.', 'wp-hogkit'),
