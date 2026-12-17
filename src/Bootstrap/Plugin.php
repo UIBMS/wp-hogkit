@@ -12,6 +12,7 @@ namespace WPHogKit\Bootstrap;
 use WPHogKit\Admin\AdminPage;
 use WPHogKit\Admin\DashboardPreferencesController;
 use WPHogKit\Admin\AppearanceController;
+use WPHogKit\Admin\HeatmapPreferencesController;
 use WPHogKit\Admin\AnalyticsController;
 use WPHogKit\Admin\ConnectionController;
 use WPHogKit\Admin\ModuleController;
@@ -45,6 +46,7 @@ final class Plugin {
 		self::$booted = true;
 		( new AdminPage() )->register();
 		( new AppearanceController() )->register();
+		( new HeatmapPreferencesController() )->register();
 		( new ConnectionController() )->register();
 		( new ModuleController() )->register();
 		( new TrackingController() )->register();

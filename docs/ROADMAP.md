@@ -30,3 +30,9 @@ The product is an independent, modular PostHog toolkit for WordPress sites, not 
 - [Official Heatmaps documentation](https://posthog.com/docs/toolbar/heatmaps): native capture URL allowlist, plan restrictions, and feature set. v0.0.20 initially used native navigation. v0.0.21 adapts the MIT-licensed HeatmapCanvas/ScrollDepthCanvas rendering logic and bundles its actual heatmap.js dependency. Server-side authenticated reads are bounded and site scoped. Full PostHog app workflows remain linked.
 
 Official renderer source pinned in assets/admin/posthog-heatmap-license.json. No enterprise code is redistributed. The viewer requires heatmap:read and explicitly requested aggregate API access. Passive previews disable scripts, hence may differ from historical or dynamic page screenshots.
+
+### HK-04.1 — Heatmaps and responsive navigation (v0.0.22)
+
+- Report-only Heatmaps workspace; advanced personal defaults and external tools moved to Settings.
+- Collection remains explicitly controlled in Product Center; no tracking changes on upgrade.
+- Compact responsive navigation and appearance preferences in Settings.

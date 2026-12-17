@@ -77,6 +77,9 @@ final class DashboardConfig {
 				'nonce'                  => wp_create_nonce( AnalyticsController::ACTION ),
 			);
 		}
+		if ( in_array( $view, array( 'heatmaps', 'settings' ), true ) && PermissionPolicy::can_manage_settings() ) {
+			$config['heatmapPreferences'] = Preferences::heatmaps( get_current_user_id() );
+		}
 		if ( 'heatmaps' === $view && PermissionPolicy::can_manage_settings() ) {
 			$config['heatmaps'] = HeatmapsModule::configuration( $details, $intent, $module_settings_available );
 		}
@@ -91,6 +94,7 @@ final class DashboardConfig {
 			$config['rememberAction'] = array( 'url' => admin_url( 'admin-ajax.php' ), 'nonce' => wp_create_nonce( DashboardPreferencesController::REMEMBER ) );
 		}
 		if ( 'settings' === $view && PermissionPolicy::can_manage_settings() ) {
+			$config['heatmapPreferenceAction'] = array( 'url' => admin_url( 'admin-post.php' ), 'nonce' => wp_create_nonce( HeatmapPreferencesController::ACTION ) );
 			$config['dashboardPreferences'] = array( 'landing' => $prefs['landing'], 'url' => admin_url( 'admin-post.php' ), 'nonce' => wp_create_nonce( DashboardPreferencesController::ACTION ) );
 			$config['storage']          = $settings->storage();
 			$config['connection']       = $details;

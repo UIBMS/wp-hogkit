@@ -32,7 +32,7 @@ function stringify(tree) {return JSON.stringify(tree);}
 test('overview is inactive and honest',()=>{
 	const {tree}=mount('overview');
 	assert.match(stringify(tree),/No active product widgets/);
-	assert.match(stringify(tree),/No enabled products/);
+	assert.doesNotMatch(stringify(tree),/Products enabled/);
 	assert.doesNotMatch(stringify(tree),/Demo connected/);
 });
 test('Product Center distinguishes the first installed product from planned products',()=>{
@@ -55,7 +55,7 @@ test('diagnostics do not claim remote status or records',()=>{
 	assert.match(s,/Excluded from admin pages/);assert.match(s,/Not implemented/);
 });
 test('appearance form has nonce, correct action and persisted selection',()=>{
-	const {tree}=mount('overview',{appearance:'dark'});
+	const {tree}=mount('overview',{appearance:'dark',links:{overview:links.overview,products:links.products}});
 	assert.equal(tree.props['data-theme'],'dark');
 	let form, nonce, select, btn;
 	walk(tree,n=>{if(n.type==='form')form=n;if(n.props.name==='_wpnonce')nonce=n;if(n.type==='select')select=n;if(n.type==='button'&&n.props.type==='submit')btn=n;});
@@ -124,7 +124,7 @@ test('missing or malformed storage has honest recoverable message',()=>{
 });
 test('appearance form only exists with a valid same-origin action and nonce',()=>{
 	for(const appearanceAction of [undefined,null,{url:'javascript:alert(1)',nonce:'fixture'},{url:'https://other.invalid/',nonce:'fixture'},{url:'/admin-post.php',nonce:''}]){
-		let formCount=0;walk(mount('overview',{appearanceAction}).tree,n=>{if(n.type==='form')formCount++});
+		let formCount=0;walk(mount('overview',{appearanceAction,links:{overview:links.overview,products:links.products}}).tree,n=>{if(n.type==='form')formCount++});
 		assert.equal(formCount,0);
 	}
 });
@@ -226,16 +226,27 @@ test('official PostHog vectors, ISO matching, saturation and accessible selectio
 	assert.equal(selected, 'Cyprus');
 });
 
-test('native Heatmaps navigation uses the configured region and page, never a private token',()=>{
+test('Heatmaps report stays local and advanced choices are in Settings',()=>{
  const {tree}=mount('heatmaps',{heatmaps:{enabled:true,available:true,analyticsEnabled:true,trackingReady:true,base:'https://eu.posthog.com/project/123',home:'https://test.invalid/',pages:[{label:'Home',url:'https://test.invalid/'}]},activeWorkspaces:{heatmaps:'Heatmaps'}});
  const hrefs=[];walk(tree,n=>{if(n.type==='a')hrefs.push(n.props.href);});
- assert.ok(hrefs.includes('https://eu.posthog.com/project/123/heatmaps/new?pageURL=https%3A%2F%2Ftest.invalid%2F'));
- assert.ok(hrefs.includes('https://eu.posthog.com/project/123/settings/environment-heatmaps'));
- assert.ok(hrefs.includes('https://eu.posthog.com/project/123/toolbar'));
- assert.doesNotMatch(stringify(tree),/phc_|phx_/);
+ assert.ok(hrefs.some(href=>href.endsWith('#hk-heatmap-settings')));
+ assert.ok(!hrefs.some(href=>href.includes('posthog.com')));
+ assert.doesNotMatch(stringify(tree),/Aggregation|Viewport accuracy|Fixed elements|Exclude test accounts|Manage collection|phc_|phx_/);
+ const settingsTree=mount('settings',{heatmapPreferenceAction:{url:'/wp-admin/admin-post.php',nonce:'heatmap-fixture'},connection:{state:'saved',region:'eu',projectId:'123',verifiedAt:'2026-12-17 10:00:00',trackingReady:true,vaultAvailable:true,canRemove:true,canReplace:true},heatmapPreferences:{aggregation:'unique_visitors',accuracy:80,palette:'red',fixedMode:'hidden',excludeTest:true}}).tree;
+ const settingsHrefs=[];walk(settingsTree,n=>{if(n.type==='a')settingsHrefs.push(n.props.href);});
+ assert.ok(settingsHrefs.includes('https://eu.posthog.com/project/123/settings/environment-heatmaps'));
+ assert.ok(settingsHrefs.includes('https://eu.posthog.com/project/123/toolbar'));
+ assert.match(stringify(settingsTree),/Save heatmap preferences/);
+});
+test('mobile menu has an accessible collapsed toggle and active page',()=>{
+ const {tree}=mount('heatmaps');
+ let toggle, active; walk(tree,n=>{if(n.props.id==='hk-nav-toggle')toggle=n;if(n.props['aria-current']==='page')active=n;});
+ assert.equal(toggle.props['aria-expanded'],false);
+ assert.equal(toggle.props['aria-controls'],'hk-primary-nav');
+ assert.match(stringify(active),/Heatmaps/);
 });
 test('Heatmaps fails closed for invalid PostHog host and allows disabled collection to be viewed',()=>{
  const options={enabled:true,available:true,analyticsEnabled:true,trackingReady:true,base:'https://bad.invalid/project/123',home:'https://test.invalid/',pages:[]};
  assert.match(stringify(mount('heatmaps',{heatmaps:options}).tree),/Connection required/);
- assert.match(stringify(mount('heatmaps',{heatmaps:{...options,base:'https://eu.posthog.com/project/123',enabled:false,action:'/wp-admin/admin-ajax.php',nonce:'fixture'}}).tree),/Not enabled locally/);
+ assert.match(stringify(mount('heatmaps',{heatmaps:{...options,base:'https://eu.posthog.com/project/123',enabled:false,action:'/wp-admin/admin-ajax.php',nonce:'fixture'}}).tree),/Collection is not enabled locally/);
 });
