@@ -13,7 +13,7 @@ permissions:
 
 # Use only the WordPress administrator login; verify installed plugin version.
 
-# Complete and verify detailed analytics activation on the authorized demo site.
+# Complete and verify detailed analytics charts on the authorized demo site.
 
 concurrency:
   group: wp-hogkit-btcy-deployment

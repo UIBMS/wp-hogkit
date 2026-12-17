@@ -458,7 +458,7 @@ def main():
             raise DeployFailure("The bundled country map is invalid JSON.")
         require(isinstance(map_data, list) and 100 <= len(map_data) <= 220, "The bundled country map has an invalid shape.")
         source = archive.read(PLUGIN_FILE).decode("utf-8", "replace")
-        require(re.search(r"^ \* Version: 0\.0\.17$", source, re.MULTILINE) is not None, "Package version is not 0.0.18.")
+        require(re.search(r"^ \* Version: 0\.0\.18$", source, re.MULTILINE) is not None, "Package version is not 0.0.18.")
     print("Package validation: PASS", flush=True)
 
     cookie_jar = http.cookiejar.CookieJar()
