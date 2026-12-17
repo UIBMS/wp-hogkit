@@ -68,7 +68,7 @@ final class DashboardConfig {
 				'advancedEnabled' => AdvancedAnalyticsReport::enabled( $details ),
 				'region' => $details['region'] ?? null,
 				'projectId' => $details['projectId'] ?? null,
-				'worldMapUrl' => plugins_url( 'assets/admin/world-countries.json', WPHOGKIT_FILE ),
+				'worldMapUrl' => add_query_arg( 'ver', WPHOGKIT_VERSION, plugins_url( 'assets/admin/world-countries.json', WPHOGKIT_FILE ) ),
 				'enabled'                => isset( $intent['web-analytics'] ),
 				'moduleSettingsAvailable' => $module_settings_available,
 				'connectionState'        => $connection_state,

@@ -19,7 +19,7 @@ function mount(view, patch={}, raw=undefined) {
 	};
 	const wp={element,i18n:{__:s=>s}};
 	const sandbox={document:{getElementById:()=>node},window:{wp,location:{href:'https://test.invalid/wp-admin/admin.php',origin:'https://test.invalid'}},wp,URL};
-	vm.runInNewContext(source.replace(/\}\(\)\);\s*$/, "window.testHelpers = { formatMetricValue, validDigest, requestAnalytics }; }());"),sandbox);
+	vm.runInNewContext(source.replace(/\}\(\)\);\s*$/, "window.testHelpers = { formatMetricValue, validDigest, requestAnalytics, validWorldMap, countrySeries, mapSaturation, WorldMapSVG }; }());"),sandbox);
 	return {tree,node,helpers:sandbox.window.testHelpers,window:sandbox.window};
 }
 function walk(tree, fn) {
@@ -198,4 +198,29 @@ test('shared request boundary hides raw exceptions and retains safe HTTP errors'
 	await assert.rejects(helpers.requestAnalytics(analytics,{}),/unreadable report response/);
 	window.fetch=async()=>({ok:false,json:async()=>({success:false,data:{code:'forbidden',http_status:403}})});
 	await assert.rejects(helpers.requestAnalytics(analytics,{}),/web_analytics:read.*403/);
+});
+
+test('official PostHog vectors, ISO matching, saturation and accessible selection', () => {
+	const { helpers } = mount('overview');
+	const map = JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/admin/world-countries.json'), 'utf8'));
+	assert.equal(helpers.validWorldMap(map), true);
+	assert.equal(map.reduce((sum, country) => sum + country.paths.length, 0), 2064);
+	assert.equal(helpers.validWorldMap(map.slice(1)), false);
+	assert.equal(helpers.validWorldMap([{id:'CY', name:'Cyprus', paths:[{d:'<script>'}]}]), false);
+	const breakdown = ['CY', 'Turkey', 'Ivory Coast', 'Georgia'].map(name => ({ name, ranges: {7:{visitors:8,pageviews:20,sessions:9}} }));
+	const mapped = helpers.countrySeries(map, breakdown, 7, 'pageviews');
+	for (const id of ['CY','TR','CI','GE']) assert.equal(mapped.find(country => country.id === id).value, 20);
+	assert.equal(mapped.find(country => country.id === 'US').row, undefined);
+	assert.equal(helpers.mapSaturation(0, 100), 0.2);
+	assert.equal(helpers.mapSaturation(100, 100), 1);
+	let selected;
+	const svg = helpers.WorldMapSVG({countries:mapped, maximum:20, selected:'', onSelect:name => { selected=name; }, metricLabel:'pageviews'});
+	assert.equal(svg.props.viewBox, '0 0 2754 1200');
+	assert.equal(svg.children.length, 240);
+	const cyprus = svg.children.find(node => node.props.key === 'CY');
+	assert.match(cyprus.props['aria-label'], /Cyprus: 20 pageviews/);
+	cyprus.props.onKeyDown({key:'Enter', preventDefault(){ }});
+	assert.equal(selected, 'Cyprus');
+	cyprus.props.onClick();
+	assert.equal(selected, 'Cyprus');
 });

@@ -128,14 +128,15 @@
 #wphogkit-root .hk-donut-legend-row strong { color:var(--hk-muted); font-size:12px; font-variant-numeric:tabular-nums; }
 #wphogkit-root .hk-map-layout { display:grid; grid-template-columns:minmax(0,2fr) minmax(230px,1fr); align-items:start; gap:20px; }
 #wphogkit-root .hk-map-canvas { min-width:0; }
-#wphogkit-root .hk-world-map { display:block; width:100%; height:auto; overflow:visible; }
-#wphogkit-root .hk-map-country { fill:var(--hk-alt); stroke:var(--hk-surface); stroke-width:1.5; vector-effect:non-scaling-stroke; cursor:pointer; transition:opacity .12s,stroke .12s; }
-#wphogkit-root .hk-map-country.level-1, #wphogkit-root .hk-map-legend-swatch.level-1 { fill:var(--hk-accent); background:var(--hk-accent); opacity:.25; }
-#wphogkit-root .hk-map-country.level-2, #wphogkit-root .hk-map-legend-swatch.level-2 { fill:var(--hk-accent); background:var(--hk-accent); opacity:.45; }
-#wphogkit-root .hk-map-country.level-3, #wphogkit-root .hk-map-legend-swatch.level-3 { fill:var(--hk-accent); background:var(--hk-accent); opacity:.7; }
-#wphogkit-root .hk-map-country.level-4, #wphogkit-root .hk-map-legend-swatch.level-4 { fill:var(--hk-accent); background:var(--hk-accent); opacity:1; }
-#wphogkit-root .hk-map-country:hover { stroke:var(--hk-text); stroke-width:2; opacity:1; }
-#wphogkit-root .hk-map-country.is-selected, #wphogkit-root .hk-map-country:focus-visible { stroke:var(--hk-text); stroke-width:2.5; opacity:1; outline:none; }
+#wphogkit-root .hk-world-map { display:block; width:100%; height:auto; overflow:visible; color:var(--hk-border); padding:12px 0; }
+#wphogkit-root .hk-map-country { cursor:pointer; }
+#wphogkit-root .hk-map-country .landxx { fill:currentColor; fill-rule:evenodd; stroke:var(--hk-surface); stroke-width:2; }
+#wphogkit-root .hk-map-country:hover .landxx, #wphogkit-root .hk-map-country.is-selected .landxx, #wphogkit-root .hk-map-country:focus-visible .landxx { fill:var(--hk-accent); stroke:var(--hk-text); }
+#wphogkit-root .hk-map-country:focus-visible { outline:none; }
+#wphogkit-root .hk-map-legend-swatch.level-1 { background:var(--hk-accent); opacity:.2; }
+#wphogkit-root .hk-map-legend-swatch.level-2 { background:var(--hk-accent); opacity:.47; }
+#wphogkit-root .hk-map-legend-swatch.level-3 { background:var(--hk-accent); opacity:.73; }
+#wphogkit-root .hk-map-legend-swatch.level-4 { background:var(--hk-accent); opacity:1; }
 #wphogkit-root .hk-map-legend { display:flex; align-items:center; gap:5px; justify-content:flex-end; color:var(--hk-muted); font-size:11px; }
 #wphogkit-root .hk-map-legend-swatch { display:block; width:14px; height:9px; border-radius:2px; }
 #wphogkit-root .hk-map-details { display:grid; gap:12px; min-width:0; }

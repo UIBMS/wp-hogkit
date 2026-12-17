@@ -3,7 +3,7 @@ Contributors: uibms
 Tags: analytics, posthog, dashboard
 Requires at least: 6.9
 Requires PHP: 8.3
-Stable tag: 0.0.18
+Stable tag: 0.0.19
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -28,6 +28,10 @@ Use HTTPS for WordPress administration and a dedicated PostHog personal or servi
 Install the plugin ZIP in a single-site WordPress installation with WordPress 6.9+ and PHP 8.3+. Activate and open HogKit. Multisite is not supported in this foundation. Deactivation retains local settings, encrypted connection, product intent, aggregate cache and appearance preference. Uninstall on a supported single site removes recognized HogKit records and capabilities. Historical analytics storage is not implemented.
 
 == Changelog ==
+
+= 0.0.19 =
+* Integrate the official PostHog web WorldMap vectors and rendering algorithm, adapted to the WordPress Element runtime.
+* Preserve the native Robinson projection, with aggregate-only country selection, accessible keyboard interaction and a locally bundled map.
 
 = 0.0.18 =
 * Add an interactive daily trend chart with selectable visitors, pageviews and sessions.

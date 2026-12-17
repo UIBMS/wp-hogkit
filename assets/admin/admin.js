@@ -508,11 +508,44 @@
 		'korea democratic peoples republic of': 'north korea', 'viet nam': 'vietnam', 'iran islamic republic of': 'iran', 'syrian arab republic': 'syria',
 		'united republic of tanzania': 'tanzania', 'venezuela bolivarian republic of': 'venezuela', 'bolivia plurinational state of': 'bolivia',
 		'lao peoples democratic republic': 'laos', 'republic of moldova': 'moldova', 'brunei darussalam': 'brunei', 'czech republic': 'czechia',
-		'cote divoire': 'ivory coast', 'burma': 'myanmar', 'turkiye': 'turkey', 'cabo verde': 'cape verde', 'swaziland': 'eswatini',
-		'macedonia': 'north macedonia', 'state of palestine': 'palestine', 'congo': 'republic of the congo', 'democratic republic of the congo': 'democratic republic of the congo'
+		'cote divoire': 'ivory coast', 'cote d ivoire': 'ivory coast', 'burma': 'myanmar', 'turkiye': 'turkey', 'cabo verde': 'cape verde', 'swaziland': 'eswatini',
+		'macedonia': 'north macedonia', 'state of palestine': 'palestine', 'congo': 'republic of the congo', 'congo brazzaville': 'republic of the congo', 'congo kinshasa': 'democratic republic of the congo', 'democratic republic of the congo': 'democratic republic of the congo'
 	};
+	// Adapted from PostHog WorldMapSVG and gradateColor (MIT); see posthog-map-license.json.
+	const SATURATION_FLOOR = 0.2;
 	function validWorldMap(value) {
-		return Array.isArray(value) && value.length >= 100 && value.length <= 260 && value.every(country => isRecord(country) && isText(country.name) && isText(country.path) && country.path.length <= 100000);
+		return Array.isArray(value) && value.length === 240 && new Set(value.map(country => country?.id)).size === value.length &&
+			value.every(country => isRecord(country) && /^[A-Z]{2}$/.test(country.id) && isText(country.name) &&
+				Array.isArray(country.paths) && country.paths.length > 0 && country.paths.length <= 1000 &&
+				country.paths.every(path => isRecord(path) && isText(path.d) && path.d.length <= 100000 && /^[Mm][MmLlHhVvCcSsQqTtAaZz0-9eE+.,\s-]+$/.test(path.d)));
+	}
+	function mapSaturation(value, maximum) {
+		return SATURATION_FLOOR + (1 - SATURATION_FLOOR) * Math.min(1, value / Math.max(1, maximum));
+	}
+	function countrySeries(countries, breakdown, range, metric) {
+		const canonical = name => { const key = countryKey(name); return countryAliases[key] || key; };
+		const lookup = new Map(breakdown.map(row => [canonical(row.name), row]));
+		return countries.map(country => {
+			const row = lookup.get(country.id.toLowerCase()) || lookup.get(canonical(country.name));
+			return { ...country, row, value: row?.ranges?.[range]?.[metric] || 0 };
+		});
+	}
+	// The original SVG rendering loop maps the ISO vectors into an SVG with the
+	// same Robinson viewBox and proportional color. WP replaces Kea and actor
+	// drilldowns with aggregate-only selection; no second map engine is used.
+	function WorldMapSVG({ countries, maximum, selected, onSelect, metricLabel }) {
+		return h('svg', { className: 'hk-world-map', xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 2754 1200', role: 'group', 'aria-label': __('Interactive world map. Select a country to inspect its analytics.', 'wp-hogkit') },
+			countries.map(country => {
+				const isSelected = selected === country.name;
+				const valueText = country.row ? country.value.toLocaleString() + ' ' + metricLabel : __('Not in the reported breakdown', 'wp-hogkit');
+				const fill = country.value ? `color-mix(in srgb, var(--hk-accent) ${(mapSaturation(country.value, maximum) * 100).toFixed(2)}%, transparent)` : undefined;
+				return h('g', { key: country.id, className: 'hk-map-country' + (isSelected ? ' is-selected' : ''), style: { color: fill }, tabIndex: 0, role: 'button', 'aria-pressed': isSelected, 'aria-label': country.name + ': ' + valueText,
+					onClick: () => onSelect(country.name), onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(country.name); } } },
+					h('title', null, country.name + ': ' + valueText),
+					country.paths.map((path, index) => h('path', { key: index, d: path.d, className: 'landxx', 'aria-hidden': 'true' }))
+				);
+			})
+		);
 	}
 	function lineGeometry(items, key) {
 		const width = 760, height = 250, left = 48, right = 18, top = 18, bottom = 34;
@@ -875,18 +908,7 @@
 			) : h('p', { className: 'hk-muted' }, __('No session entry and exit paths are available in this period.', 'wp-hogkit'))
 		));
 		const countryBreakdown = advancedReport?.breakdowns?.countries || [];
-		const countryLookup = new Map(countryBreakdown.map(item => [countryKey(item.name), item]));
-		const countryMatch = name => {
-			const key = countryKey(name);
-			const direct = countryLookup.get(key) || countryLookup.get(countryAliases[key]);
-			if (direct) return direct;
-			const reverse = Object.keys(countryAliases).find(alias => countryAliases[alias] === key);
-			return reverse ? countryLookup.get(reverse) : undefined;
-		};
-		const mappedCountries = (worldMap || []).map(country => {
-			const row = countryMatch(country.id) || countryMatch(country.name);
-			return { ...country, row, value: row?.ranges?.[days]?.[mapMetric] || 0 };
-		});
+		const mappedCountries = countrySeries(worldMap || [], countryBreakdown, days, mapMetric);
 		const mapMaximum = Math.max(1, ...mappedCountries.map(country => country.value));
 		const selectedCountry = mappedCountries.find(country => country.name === selectedMapCountry) || null;
 		const countryRows = mappedCountries.filter(country => country.value > 0).sort((a, b) => b.value - a.value).slice(0, 10).map(country => ({ key: country.name, name: country.name, value: country.value }));
@@ -899,22 +921,16 @@
 			!worldMap && !worldMapError ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading the local world map…', 'wp-hogkit')) : null,
 			worldMap ? h('div', { className: 'hk-map-layout' },
 				h('div', { className: 'hk-map-canvas' },
-					h('svg', { className: 'hk-world-map', viewBox: '0 0 2754 1200', role: 'group', 'aria-label': __('Interactive world map. Select a country to inspect its analytics.', 'wp-hogkit') },
-						mappedCountries.map(country => {
-							const level = country.value > 0 ? Math.min(4, Math.ceil(country.value / mapMaximum * 4)) : 0;
-							const isSelected = selectedMapCountry === country.name;
-							const valueText = country.value.toLocaleString() + ' ' + mapMetricLabel;
-							return h('path', { key: country.id, d: country.path, className: `hk-map-country landxx level-${level}${isSelected ? ' is-selected' : ''}`, style: country.value > 0 ? { fill: `color-mix(in srgb, var(--hk-accent, #d97706) ${Math.round(30 + 70 * country.value / mapMaximum)}%, var(--hk-map-base, #d1d5db))` } : undefined, fillRule: 'evenodd', strokeWidth: 2, tabIndex: 0, role: 'button', 'aria-pressed': isSelected, 'aria-label': country.name + ': ' + valueText, title: country.name + ': ' + valueText, onClick: () => setSelectedMapCountry(country.name), onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedMapCountry(country.name); } } });
-						})
-					),
+					h(WorldMapSVG, { countries: mappedCountries, maximum: mapMaximum, selected: selectedMapCountry, onSelect: setSelectedMapCountry, metricLabel: mapMetricLabel }),
 					h('div', { className: 'hk-map-legend', 'aria-label': __('Less to more', 'wp-hogkit') },
 						h('span', null, __('Low', 'wp-hogkit')),
 						[1, 2, 3, 4].map(level => h('span', { key: level, className: `hk-map-legend-swatch level-${level}`, 'aria-hidden': 'true' })),
-						h('span', null, mapMaximum.toLocaleString())
-					)
+						h('span', null, (mappedCountries.some(country => country.value > 0) ? mapMaximum : 0).toLocaleString())
+					),
+					h('p', { className: 'hk-muted' }, __('Map: PostHog · Country totals are limited to the reported breakdown.', 'wp-hogkit'))
 				),
 				h('div', { className: 'hk-map-details' },
-					selectedCountry ? h('div', { className: 'hk-map-selection', role: 'status' }, h('strong', null, selectedCountry.name), h('span', null, selectedCountry.row ? selectedCountry.value.toLocaleString() + ' ' + mapMetricLabel : __('No data in this period', 'wp-hogkit'))) : h('p', { className: 'hk-muted' }, __('Select a country on the map or in the ranking.', 'wp-hogkit')),
+					selectedCountry ? h('div', { className: 'hk-map-selection', role: 'status' }, h('strong', null, selectedCountry.name), h('span', null, selectedCountry.row ? selectedCountry.value.toLocaleString() + ' ' + mapMetricLabel : __('Not in the reported breakdown', 'wp-hogkit'))) : h('p', { className: 'hk-muted' }, __('Select a country on the map or in the ranking.', 'wp-hogkit')),
 					h('h3', null, __('Top countries', 'wp-hogkit')),
 				horizontalBars(countryRows, mapMetricLabel, item => setSelectedMapCountry(item.key), selectedMapCountry)
 				)
