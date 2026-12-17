@@ -3,15 +3,15 @@ Contributors: uibms
 Tags: analytics, posthog, dashboard
 Requires at least: 6.9
 Requires PHP: 8.3
-Stable tag: 0.0.17
+Stable tag: 0.0.18
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Independent modular WordPress integration for PostHog, with automatic tracking and configurable standard and detailed Web Analytics reports.
+Independent modular WordPress integration for PostHog, with automatic tracking and configurable Web Analytics reports with interactive charts and a world map.
 
 == Description ==
 
-WP HogKit provides a modular PostHog integration. Enable Web Analytics in Products, connect a PostHog project, and HogKit synchronizes the project's public tracking token and loads PostHog on public pages. It captures pageviews and autocapture events. HogKit-managed SDK configuration keeps session recording and surveys off until dedicated integrations are available. The standard Analytics report includes visitors, pageviews, sessions, average session duration, bounce rate, previous-period comparisons, top pages, traffic sources and conversion goals. Optional detailed reports add daily trends, page and acquisition breakdowns, entry and exit paths, outbound destinations, country/region/city and device/browser/OS breakdowns, active hours and Core Web Vitals. Disable Web Analytics to stop new collection.
+WP HogKit provides a modular PostHog integration. Enable Web Analytics in Products, connect a PostHog project, and HogKit synchronizes the project's public tracking token and loads PostHog on public pages. It captures pageviews and autocapture events. HogKit-managed SDK configuration keeps session recording and surveys off until dedicated integrations are available. The standard Analytics report includes visitors, pageviews, sessions, average session duration, bounce rate, previous-period comparisons, top pages, traffic sources and conversion goals. Optional detailed reports add selectable daily trend charts, channel share, interactive country activity map, page and acquisition breakdown charts, entry-to-exit session flows, outbound destinations, country/region/city and device/browser/OS breakdowns, active-hour heatmap and Core Web Vitals status charts. Disable Web Analytics to stop new collection.
 
 == External services ==
 
@@ -28,6 +28,13 @@ Use HTTPS for WordPress administration and a dedicated PostHog personal or servi
 Install the plugin ZIP in a single-site WordPress installation with WordPress 6.9+ and PHP 8.3+. Activate and open HogKit. Multisite is not supported in this foundation. Deactivation retains local settings, encrypted connection, product intent, aggregate cache and appearance preference. Uninstall on a supported single site removes recognized HogKit records and capabilities. Historical analytics storage is not implemented.
 
 == Changelog ==
+
+= 0.0.18 =
+* Add an interactive daily trend chart with selectable visitors, pageviews and sessions.
+* Add channel-share and entry-to-exit session-flow charts, plus horizontal charts for breakdowns.
+* Add a selectable, keyboard-accessible country activity map with a country ranking and metric selector.
+* Add an active-hour heatmap and status-colored Core Web Vitals charts.
+* Keep map geometry local to the plugin; no map tiles or external map service are requested.
 
 = 0.0.17 =
 * Fix Endpoint setup response truncation by allowing bounded larger definition responses, including query and version metadata.

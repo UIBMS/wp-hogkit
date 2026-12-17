@@ -34,7 +34,7 @@ final class AdvancedWebAnalyticsEndpoint {
 	}
 
 	public static function endpoint_name( string $host, string $timezone ): string {
-		return 'wp_hogkit_analytics_' . substr( hash( 'sha256', $host . '|' . $timezone . '|query-v2' ), 0, 24 );
+		return 'wp_hogkit_analytics_' . substr( hash( 'sha256', $host . '|' . $timezone . '|query-v3' ), 0, 24 );
 	}
 
 	/** The query uses a fixed whitelist of dimensions and only complete days. */
@@ -46,6 +46,7 @@ final class AdvancedWebAnalyticsEndpoint {
 		$parts = array(
 			self::trend_query( $host, $timezone ),
 			self::active_hours_query( $host, $timezone ),
+			self::flow_query( $host, $timezone ),
 		);
 		$dimensions = array(
 			'pages'          => array( 'properties.$pathname', "event = '\$pageview' AND notEmpty(properties.\$pathname)" ),
@@ -80,6 +81,16 @@ final class AdvancedWebAnalyticsEndpoint {
 			. "\n) LIMIT " . self::MAX_ROWS;
 	}
 
+	/** Entry-to-exit sessions provide an honest, bounded path-flow view. */
+	private static function flow_query( string $host, string $timezone ): string {
+		$window = self::site_window( $host, $timezone );
+		$source = "if(empty(toString(session.\$entry_pathname)), 'Unknown', toString(session.\$entry_pathname))";
+		$target = "if(empty(toString(session.\$exit_pathname)), 'Unknown', toString(session.\$exit_pathname))";
+		return "SELECT 'flow' AS section, 'entry_exit' AS dimension, concat({$source}, ' → ', {$target}) AS label, toInt64(0) AS weekday, toInt64(0) AS hour, {$source} AS source, {$target} AS target, "
+			. implode( ', ', array_merge( self::zero_totals(), self::metric_columns( $timezone ), self::zero_values() ) )
+			. " FROM events WHERE event = '\$pageview' AND {$window} AND notEmpty(toString(session.session_id)) GROUP BY source, target ORDER BY sessions_90d DESC, source ASC, target ASC LIMIT 20";
+	}
+
 	private static function window( int $days, string $timezone ): string {
 		return "timestamp >= toStartOfDay(toTimeZone(now(), '{$timezone}')) - INTERVAL {$days} DAY AND timestamp < toStartOfDay(toTimeZone(now(), '{$timezone}'))";
 	}
@@ -104,7 +115,7 @@ final class AdvancedWebAnalyticsEndpoint {
 	/** @return list<string> */
 	private static function trend_query( string $host, string $timezone ): string {
 		$window = self::site_window( $host, $timezone );
-		return "SELECT 'trend' AS section, 'daily' AS dimension, toString(toDate(toTimeZone(timestamp, '{$timezone}'))) AS label, toInt64(0) AS weekday, toInt64(0) AS hour, toInt64(uniq(person_id)) AS visitors, toInt64(count()) AS pageviews, toInt64(uniqIf(session.session_id, notEmpty(toString(session.session_id)))) AS sessions, "
+		return "SELECT 'trend' AS section, 'daily' AS dimension, toString(toDate(toTimeZone(timestamp, '{$timezone}'))) AS label, toInt64(0) AS weekday, toInt64(0) AS hour, '' AS source, '' AS target, toInt64(uniq(person_id)) AS visitors, toInt64(count()) AS pageviews, toInt64(uniqIf(session.session_id, notEmpty(toString(session.session_id)))) AS sessions, "
 			. implode( ', ', array_merge( self::zero_range_metrics(), self::zero_values() ) )
 			. " FROM events WHERE event = '\$pageview' AND {$window} GROUP BY label ORDER BY label ASC LIMIT 90";
 	}
@@ -112,7 +123,7 @@ final class AdvancedWebAnalyticsEndpoint {
 	private static function active_hours_query( string $host, string $timezone ): string {
 		$window  = self::site_window( $host, $timezone );
 		$metrics = self::metric_columns( $timezone );
-		return "SELECT 'active' AS section, 'hours' AS dimension, concat(toString(toDayOfWeek(toTimeZone(timestamp, '{$timezone}'))), ':', toString(toHour(toTimeZone(timestamp, '{$timezone}')))) AS label, toInt64(toDayOfWeek(toTimeZone(timestamp, '{$timezone}'))) AS weekday, toInt64(toHour(toTimeZone(timestamp, '{$timezone}'))) AS hour, "
+		return "SELECT 'active' AS section, 'hours' AS dimension, concat(toString(toDayOfWeek(toTimeZone(timestamp, '{$timezone}'))), ':', toString(toHour(toTimeZone(timestamp, '{$timezone}')))) AS label, toInt64(toDayOfWeek(toTimeZone(timestamp, '{$timezone}'))) AS weekday, toInt64(toHour(toTimeZone(timestamp, '{$timezone}'))) AS hour, '' AS source, '' AS target, "
 			. implode( ', ', array_merge( self::zero_totals(), $metrics, self::zero_values() ) )
 			. " FROM events WHERE event = '\$pageview' AND {$window} GROUP BY weekday, hour, label ORDER BY weekday ASC, hour ASC LIMIT 168";
 	}
@@ -126,7 +137,7 @@ final class AdvancedWebAnalyticsEndpoint {
 			$value_samples[] = "if(countIf({$condition}) = 0, toFloat64(0), toFloat64(quantileIf(0.75)(toFloat({$property}), {$condition}))) AS value_{$suffix}";
 			$value_samples[] = "toInt64(countIf({$condition})) AS samples_{$suffix}";
 		}
-		return "SELECT 'vitals' AS section, '{$metric}' AS dimension, toString(properties.\$pathname) AS label, toInt64(0) AS weekday, toInt64(0) AS hour, "
+		return "SELECT 'vitals' AS section, '{$metric}' AS dimension, toString(properties.\$pathname) AS label, toInt64(0) AS weekday, toInt64(0) AS hour, '' AS source, '' AS target, "
 			. implode( ', ', array_merge( self::zero_totals(), self::zero_range_metrics(), $value_samples ) )
 			. " FROM events WHERE event = '\$web_vitals' AND {$window} AND {$property} IS NOT NULL AND notEmpty(properties.\$pathname) GROUP BY label ORDER BY samples_90d DESC LIMIT 20";
 	}
@@ -137,7 +148,7 @@ final class AdvancedWebAnalyticsEndpoint {
 		$metrics = self::metric_columns( $timezone );
 		$zeros   = array_merge( self::zero_totals(), $metrics, self::zero_values() );
 		$rank    = 'greatest(toFloat64(visitors_1d), toFloat64(visitors_7d) / 7, toFloat64(visitors_30d) / 30, toFloat64(visitors_90d) / 90)';
-		return "SELECT 'breakdown' AS section, '{$dimension}' AS dimension, {$label} AS label, toInt64(0) AS weekday, toInt64(0) AS hour, "
+		return "SELECT 'breakdown' AS section, '{$dimension}' AS dimension, {$label} AS label, toInt64(0) AS weekday, toInt64(0) AS hour, '' AS source, '' AS target, "
 			. implode( ', ', $zeros )
 			. " FROM events WHERE {$event_filter} AND {$window} GROUP BY label ORDER BY {$rank} DESC, label ASC LIMIT 20";
 	}

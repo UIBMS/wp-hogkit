@@ -138,7 +138,7 @@
 		if (['analytics', 'overview'].includes(current) && isRecord(raw.analytics) && typeof raw.analytics.enabled === 'boolean' &&
 			typeof raw.analytics.moduleSettingsAvailable === 'boolean' && typeof raw.analytics.advancedEnabled === 'boolean' && ['saved', 'unconfigured', 'locked'].includes(raw.analytics.connectionState) && isText(raw.analytics.nonce)) {
 			const url = localUrl(raw.analytics.action);
-			if (url) analytics = { enabled: raw.analytics.enabled, moduleSettingsAvailable: raw.analytics.moduleSettingsAvailable, connectionState: raw.analytics.connectionState, action: url, nonce: raw.analytics.nonce, trackingReady: raw.analytics.trackingReady === true, liveEnabled: raw.analytics.liveEnabled === true, advancedEnabled: raw.analytics.advancedEnabled, posthogUrl: ['eu', 'us'].includes(raw.analytics.region) && typeof raw.analytics.projectId === 'string' && /^[1-9][0-9]{0,15}$/.test(raw.analytics.projectId) ? 'https://' + raw.analytics.region + '.posthog.com/project/' + raw.analytics.projectId + '/web' : null };
+			if (url) analytics = { enabled: raw.analytics.enabled, moduleSettingsAvailable: raw.analytics.moduleSettingsAvailable, connectionState: raw.analytics.connectionState, action: url, nonce: raw.analytics.nonce, trackingReady: raw.analytics.trackingReady === true, liveEnabled: raw.analytics.liveEnabled === true, advancedEnabled: raw.analytics.advancedEnabled, worldMapUrl: localUrl(raw.analytics.worldMapUrl), posthogUrl: ['eu', 'us'].includes(raw.analytics.region) && typeof raw.analytics.projectId === 'string' && /^[1-9][0-9]{0,15}$/.test(raw.analytics.projectId) ? 'https://' + raw.analytics.region + '.posthog.com/project/' + raw.analytics.projectId + '/web' : null };
 		}
 		const activeWorkspaces = {};
 		if (isRecord(raw.activeWorkspaces)) {
@@ -495,8 +495,35 @@
 		return isRecord(report) && isText(report.timezone) && isText(report.generatedAtUtc) && typeof report.cached === 'boolean' &&
 			Array.isArray(report.dailyTrend) && report.dailyTrend.length <= 90 && report.dailyTrend.every(item => isRecord(item) && /^\d{4}-\d{2}-\d{2}$/.test(item.date) && ['visitors', 'pageviews', 'sessions'].every(key => safeInteger(item[key]))) &&
 			Array.isArray(report.activeHours) && report.activeHours.length <= 168 && report.activeHours.every(item => isRecord(item) && safeInteger(item.weekday) && item.weekday >= 1 && item.weekday <= 7 && safeInteger(item.hour) && item.hour < 24 && validRangeMetrics(item.ranges)) &&
+			Array.isArray(report.flows) && report.flows.length <= 20 && report.flows.every(item => isRecord(item) && isText(item.source) && isText(item.target) && validRangeMetrics(item.ranges)) &&
 			isRecord(report.breakdowns) && reportDimensions.every(key => Array.isArray(report.breakdowns[key]) && report.breakdowns[key].length <= 20 && report.breakdowns[key].every(item => isRecord(item) && isText(item.name) && validRangeMetrics(item.ranges))) &&
 			isRecord(report.webVitals) && ['lcp', 'inp', 'cls', 'fcp'].every(key => Array.isArray(report.webVitals[key]) && report.webVitals[key].length <= 20 && report.webVitals[key].every(item => isRecord(item) && isText(item.path) && validRangeVitals(item.ranges)));
+	}
+	const chartPalette = ['var(--hk-accent)', 'var(--hk-chart-2)', 'var(--hk-chart-3)', 'var(--hk-chart-4)', 'var(--hk-chart-5)', 'var(--hk-chart-6)'];
+	function countryKey(value) {
+		return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+	}
+	const countryAliases = {
+		'united states of america': 'united states', 'russian federation': 'russia', 'korea republic of': 'south korea', 'republic of korea': 'south korea',
+		'korea democratic peoples republic of': 'north korea', 'viet nam': 'vietnam', 'iran islamic republic of': 'iran', 'syrian arab republic': 'syria',
+		'united republic of tanzania': 'tanzania', 'venezuela bolivarian republic of': 'venezuela', 'bolivia plurinational state of': 'bolivia',
+		'lao peoples democratic republic': 'laos', 'republic of moldova': 'moldova', 'brunei darussalam': 'brunei', 'czech republic': 'czechia',
+		'cote divoire': 'ivory coast', 'burma': 'myanmar', 'turkiye': 'turkey', 'cabo verde': 'cape verde', 'swaziland': 'eswatini',
+		'macedonia': 'north macedonia', 'state of palestine': 'palestine', 'congo': 'republic of the congo', 'democratic republic of the congo': 'democratic republic of the congo'
+	};
+	function validWorldMap(value) {
+		return Array.isArray(value) && value.length >= 100 && value.length <= 220 && value.every(country => isRecord(country) && isText(country.name) && isText(country.path) && country.path.length <= 30000);
+	}
+	function lineGeometry(items, key) {
+		const width = 760, height = 250, left = 48, right = 18, top = 18, bottom = 34;
+		const values = items.map(item => item[key]);
+		const maximum = Math.max(1, ...values);
+		const points = items.map((item, index) => ({
+			item,
+			x: items.length < 2 ? width / 2 : left + index * (width - left - right) / (items.length - 1),
+			y: top + (height - top - bottom) * (1 - item[key] / maximum),
+		}));
+		return { width, height, left, right, top, bottom, maximum, points, path: points.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ') };
 	}
 	function formatMetricValue(key, value) {
 		if (!validMetric(key, value)) return '—';
@@ -572,7 +599,13 @@
 		const [advancedLoading, setAdvancedLoading] = useState(false);
 		const [advancedBusy, setAdvancedBusy] = useState(false);
 		const [trendMetric, setTrendMetric] = useState('pageviews');
+		const [trendFocusDate, setTrendFocusDate] = useState('');
+		const [channelFocus, setChannelFocus] = useState('');
 		const [vitalsMetric, setVitalsMetric] = useState('lcp');
+		const [worldMap, setWorldMap] = useState(null);
+		const [worldMapError, setWorldMapError] = useState('');
+		const [mapMetric, setMapMetric] = useState('visitors');
+		const [selectedMapCountry, setSelectedMapCountry] = useState('');
 		const [verification, setVerification] = useState(null);
 		const [verifying, setVerifying] = useState(false);
 		const [verifyError, setVerifyError] = useState('');
@@ -590,6 +623,16 @@
 			invalid_project_timezone: __('HogKit could not read a supported time zone from the PostHog project.', 'wp-hogkit')
 		};
 		const advancedRequest = (operation, signal) => requestAnalytics(analytics, { operation }, signal, advancedErrors);
+		useEffect(() => {
+			if (tab !== 'audience' || !advancedEnabled || worldMap || !isText(analytics?.worldMapUrl)) return;
+			const controller = new window.AbortController();
+			setWorldMapError('');
+			window.fetch(analytics.worldMapUrl, { credentials: 'same-origin', signal: controller.signal, headers: { Accept: 'application/json' } })
+				.then(response => { if (!response.ok) throw new Error('map_http'); return response.json(); })
+				.then(result => { if (!validWorldMap(result)) throw new Error('map_shape'); if (!controller.signal.aborted) setWorldMap(result); })
+				.catch(() => { if (!controller.signal.aborted) setWorldMapError(__('The local country map could not be loaded. Reload Analytics and try again.', 'wp-hogkit')); });
+			return () => controller.abort();
+		}, [tab, advancedEnabled, worldMap, analytics?.worldMapUrl]);
 		async function verifyTracking() {
 			if (verifying || !analytics?.trackingReady) return;
 			setVerifying(true); setVerifyError(''); setVerification(null);
@@ -697,35 +740,39 @@
 			? range.startDate + ' – ' + range.endDate + (isText(range.timezone) ? ' (' + range.timezone + ')' : '')
 			: days + ' ' + __('complete days ending yesterday in the PostHog project time zone', 'wp-hogkit');
 		const listSection = (title, items, name, countKey, countLabel) => section(title, items.length
-			? h('ul', { className: 'hk-analytics-list' }, items.map((item, index) => {
-				const label = name === 'page' ? [item.host, item.path].filter(isText).join('') : item[name];
-				return h('li', { className: 'hk-analytics-row', key: name + '-' + index },
-					h('span', { className: 'hk-analytics-name' }, label),
-					h('span', { className: 'hk-analytics-value' }, Number(item[countKey]).toLocaleString() + ' ' + countLabel)
-				);
-			}))
+			? horizontalBars(items.map(item => ({ name: name === 'page' ? [item.host, item.path].filter(isText).join('') : item[name], value: Number(item[countKey]) })), countLabel)
 			: h('p', { className: 'hk-muted' }, __('No data is available for this section in the selected period.', 'wp-hogkit')));
-		const detailedSection = (title, dimension, countLabel = __('visitors', 'wp-hogkit')) => {
+		const horizontalBars = (items, suffix, onSelect = null, selected = '') => {
+			const maximum = Math.max(1, ...items.map(item => item.value));
+			if (!items.length) return h('p', { className: 'hk-muted' }, __('No data is available for this section in the selected period.', 'wp-hogkit'));
+			return h('div', { className: 'hk-horizontal-chart' }, items.map((item, index) => {
+				const contents = h('span', { className: 'hk-bar-row-content' },
+					h('span', { className: 'hk-bar-label', title: item.name }, item.name),
+					h('span', { className: 'hk-bar-value' }, item.value.toLocaleString() + (suffix ? ' ' + suffix : '')),
+					h('span', { className: 'hk-bar-track', 'aria-hidden': 'true' }, h('span', { className: 'hk-bar-fill', style: { width: Math.max(item.value > 0 ? 1 : 0, (item.value / maximum) * 100) + '%' } }))
+				);
+				return onSelect
+					? h('button', { type: 'button', key: item.key || item.name + '-' + index, className: 'hk-bar-item hk-bar-item-button', 'aria-pressed': selected === item.key, onClick: () => onSelect(item) }, contents)
+					: h('div', { key: item.key || item.name + '-' + index, className: 'hk-bar-item' }, contents);
+			}));
+		};
+		const detailedSection = (title, dimension, metric = 'visitors', countLabel = __('visitors', 'wp-hogkit')) => {
 			const rows = (advancedReport?.breakdowns?.[dimension] || [])
 				.map(item => ({ name: item.name, metrics: item.ranges?.[days] }))
-				.filter(item => item.metrics && (item.metrics.visitors > 0 || item.metrics.pageviews > 0))
-				.sort((a, b) => b.metrics.visitors - a.metrics.visitors || b.metrics.pageviews - a.metrics.pageviews)
+				.filter(item => item.metrics && item.metrics[metric] > 0)
+				.sort((a, b) => b.metrics[metric] - a.metrics[metric] || b.metrics.pageviews - a.metrics.pageviews)
 				.slice(0, 10);
 			return section(title, advancedLoading
 				? h('p', { className: 'hk-muted', role: 'status' }, __('Loading detailed analytics…', 'wp-hogkit'))
-				: rows.length
-				? h('ul', { className: 'hk-analytics-list' }, rows.map((item, index) => h('li', { className: 'hk-analytics-row', key: dimension + '-' + index },
-					h('span', { className: 'hk-analytics-name' }, item.name),
-					h('span', { className: 'hk-analytics-value' }, item.metrics.visitors.toLocaleString() + ' ' + countLabel + ' · ' + item.metrics.pageviews.toLocaleString() + ' ' + (dimension === 'outbound_domains' ? __('clicks', 'wp-hogkit') : __('views', 'wp-hogkit')))
-				)))
-				: h('p', { className: 'hk-muted' }, __('No data is available for this section in the selected period.', 'wp-hogkit')));
+				: horizontalBars(rows.map(item => ({ name: item.name, value: item.metrics[metric] })), countLabel));
 		};
 		const dayNames = [__('Monday', 'wp-hogkit'), __('Tuesday', 'wp-hogkit'), __('Wednesday', 'wp-hogkit'), __('Thursday', 'wp-hogkit'), __('Friday', 'wp-hogkit'), __('Saturday', 'wp-hogkit'), __('Sunday', 'wp-hogkit')];
 		const selectedTrend = (advancedReport?.dailyTrend || [])
 			.filter(item => (!isText(report?.range?.startDate) || item.date >= report.range.startDate) && (!isText(report?.range?.endDate) || item.date <= report.range.endDate))
 			.slice(-Number(days));
-		const trendMaximum = Math.max(1, ...selectedTrend.map(item => item[trendMetric]));
 		const trendName = ({ pageviews: __('Pageviews', 'wp-hogkit'), visitors: __('Unique visitors', 'wp-hogkit'), sessions: __('Sessions', 'wp-hogkit') })[trendMetric];
+		const trendGeometry = lineGeometry(selectedTrend, trendMetric);
+		const focusedTrend = selectedTrend.find(item => item.date === trendFocusDate) || selectedTrend[selectedTrend.length - 1];
 		const trendSection = section(__('Daily traffic trend', 'wp-hogkit'), advancedReport && selectedTrend.length
 			? h('div', { className: 'hk-stack' },
 				h('div', { className: 'hk-analytics-toolbar' },
@@ -735,14 +782,25 @@
 						h('option', { value: 'visitors' }, __('Unique visitors', 'wp-hogkit')),
 						h('option', { value: 'sessions' }, __('Sessions', 'wp-hogkit'))
 					),
-					trendMetric === 'pageviews' ? h('span', { className: 'hk-muted' }, trendName + ': ' + selectedTrend.reduce((sum, item) => sum + item[trendMetric], 0).toLocaleString()) : null
+					focusedTrend ? h('span', { className: 'hk-chart-focus', role: 'status' }, focusedTrend.date + ' · ' + trendName + ': ' + focusedTrend[trendMetric].toLocaleString()) : null
 				),
-				h('div', { className: 'hk-trend-chart', role: 'img', 'aria-label': trendName + ' by day' }, selectedTrend.map(item => h('span', {
-					key: item.date,
-					className: 'hk-trend-bar',
-					style: { height: Math.max(2, (item[trendMetric] / trendMaximum) * 100) + '%' },
-					title: item.date + ': ' + item[trendMetric].toLocaleString() + ' ' + trendName.toLowerCase()
-				}))),
+				h('svg', { className: 'hk-line-chart', viewBox: `0 0 ${trendGeometry.width} ${trendGeometry.height}`, role: 'group', 'aria-label': trendName + ' by day. Select a point to inspect its value.' },
+					[0, 0.25, 0.5, 0.75, 1].map((fraction, index) => {
+						const y = trendGeometry.top + (trendGeometry.height - trendGeometry.top - trendGeometry.bottom) * fraction;
+						const label = Math.round(trendGeometry.maximum * (1 - fraction)).toLocaleString();
+						return h('g', { key: 'grid-' + index }, h('line', { x1: trendGeometry.left, x2: trendGeometry.width - trendGeometry.right, y1: y, y2: y, className: 'hk-chart-gridline' }), h('text', { x: trendGeometry.left - 8, y: y + 4, textAnchor: 'end', className: 'hk-chart-axis-label' }, label));
+					}),
+					selectedTrend.length > 1 ? h('path', { d: trendGeometry.path + ` L${trendGeometry.points[trendGeometry.points.length - 1].x},${trendGeometry.height - trendGeometry.bottom} L${trendGeometry.points[0].x},${trendGeometry.height - trendGeometry.bottom} Z`, className: 'hk-line-area' }) : null,
+					h('path', { d: trendGeometry.path, className: 'hk-line-path' }),
+					trendGeometry.points.map(point => h('circle', {
+						key: point.item.date, cx: point.x, cy: point.y, r: focusedTrend?.date === point.item.date ? 5 : 3.5,
+						className: 'hk-line-point', tabIndex: 0, role: 'button',
+						'aria-label': point.item.date + ': ' + point.item[trendMetric].toLocaleString() + ' ' + trendName.toLowerCase(),
+						'aria-pressed': focusedTrend?.date === point.item.date,
+						onClick: () => setTrendFocusDate(point.item.date),
+						onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setTrendFocusDate(point.item.date); } }
+					}))
+				),
 				h('div', { className: 'hk-chart-caption' }, h('span', null, selectedTrend[0].date), h('span', null, selectedTrend[selectedTrend.length - 1].date))
 			)
 			: advancedLoading ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading detailed traffic…', 'wp-hogkit'))
@@ -765,6 +823,103 @@
 			)
 			: advancedLoading ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading detailed analytics…', 'wp-hogkit'))
 				: h('p', { className: 'hk-muted' }, __('Enable detailed reports to see activity by weekday and hour.', 'wp-hogkit')));
+		const channelItems = (advancedReport?.breakdowns?.channels || [])
+			.map(item => ({ name: item.name, value: item.ranges?.[days]?.sessions || 0 }))
+			.filter(item => item.value > 0)
+			.sort((a, b) => b.value - a.value)
+			.slice(0, 6);
+		const channelTotal = channelItems.reduce((sum, item) => sum + item.value, 0);
+		const channelCircumference = 2 * Math.PI * 58;
+		let channelOffset = 0;
+		const channelDonut = section(__('Sessions by channel', 'wp-hogkit'), advancedLoading
+			? h('p', { className: 'hk-muted', role: 'status' }, __('Loading detailed analytics…', 'wp-hogkit'))
+			: channelItems.length ? h('div', { className: 'hk-donut-layout' },
+				h('svg', { className: 'hk-donut-chart', viewBox: '0 0 160 160', role: 'img', 'aria-label': __('Share of sessions by traffic channel', 'wp-hogkit') },
+					h('circle', { cx: 80, cy: 80, r: 58, className: 'hk-donut-track' }),
+					channelItems.map((item, index) => {
+						const length = channelTotal ? channelCircumference * item.value / channelTotal : 0;
+						const circle = h('circle', {
+							key: item.name, cx: 80, cy: 80, r: 58, fill: 'none',
+							className: 'hk-donut-segment' + (channelFocus && channelFocus !== item.name ? ' is-muted' : ''),
+							style: { stroke: chartPalette[index % chartPalette.length], strokeDasharray: `${length} ${channelCircumference - length}`, strokeDashoffset: -channelOffset },
+							transform: 'rotate(-90 80 80)', tabIndex: 0, role: 'img',
+							'aria-label': item.name + ': ' + item.value.toLocaleString() + ' sessions',
+							title: item.name + ': ' + item.value.toLocaleString() + ' sessions'
+						});
+						channelOffset += length;
+						return circle;
+					}),
+					h('text', { x: 80, y: 76, className: 'hk-donut-total' }, channelFocus ? channelFocus : channelTotal.toLocaleString()),
+					h('text', { x: 80, y: 94, className: 'hk-donut-caption' }, channelFocus ? __('selected channel', 'wp-hogkit') : __('sessions', 'wp-hogkit'))
+				),
+				h('div', { className: 'hk-donut-legend' }, channelItems.map((item, index) => h('button', {
+					key: item.name, type: 'button', className: 'hk-donut-legend-row', 'aria-pressed': channelFocus === item.name,
+					onClick: () => setChannelFocus(channelFocus === item.name ? '' : item.name)
+				}, h('span', { className: 'hk-donut-swatch', style: { background: chartPalette[index % chartPalette.length] } }), h('span', { className: 'hk-donut-name', title: item.name }, item.name), h('strong', null, item.value.toLocaleString()))))
+			) : h('p', { className: 'hk-muted' }, __('No traffic channel data is available in this period.', 'wp-hogkit')));
+		const flowRows = (advancedReport?.flows || []).map(item => ({ source: item.source, target: item.target, value: item.ranges?.[days]?.sessions || 0 })).filter(item => item.value > 0).sort((a, b) => b.value - a.value).slice(0, 10);
+		const flowSources = [...new Set(flowRows.map(item => item.source))];
+		const flowTargets = [...new Set(flowRows.map(item => item.target))];
+		const flowMax = Math.max(1, ...flowRows.map(item => item.value));
+		const flowSection = section(__('Entry to exit journeys', 'wp-hogkit'), h('div', { className: 'hk-stack' },
+			h('p', { className: 'hk-muted' }, __('Session flows from entry page to exit page for the selected period. Intermediate page steps are not included.', 'wp-hogkit')),
+			flowRows.length ? h('svg', { className: 'hk-flow-chart', viewBox: '0 0 800 340', role: 'img', 'aria-label': __('Entry to exit session flows', 'wp-hogkit') },
+				flowRows.map((flow, index) => {
+					const sourceIndex = flowSources.indexOf(flow.source), targetIndex = flowTargets.indexOf(flow.target);
+					const sourceY = 34 + (sourceIndex + 0.5) * 272 / flowSources.length;
+					const targetY = 34 + (targetIndex + 0.5) * 272 / flowTargets.length;
+					return h('path', { key: 'flow-' + index, d: `M190 ${sourceY} C350 ${sourceY}, 450 ${targetY}, 610 ${targetY}`, className: 'hk-flow-link', style: { strokeWidth: Math.max(2, 22 * flow.value / flowMax) }, title: `${flow.source} → ${flow.target}: ${flow.value.toLocaleString()} sessions` });
+				}),
+				flowSources.map((name, index) => h('g', { key: 'source-' + index }, h('rect', { x: 176, y: 34 + index * 272 / flowSources.length, width: 14, height: Math.max(12, 272 / flowSources.length - 4), rx: 3, className: 'hk-flow-node' }), h('text', { x: 164, y: 38 + (index + 0.5) * 272 / flowSources.length, textAnchor: 'end', className: 'hk-flow-label' }, name.length > 26 ? name.slice(0, 24) + '…' : name))),
+				flowTargets.map((name, index) => h('g', { key: 'target-' + index }, h('rect', { x: 610, y: 34 + index * 272 / flowTargets.length, width: 14, height: Math.max(12, 272 / flowTargets.length - 4), rx: 3, className: 'hk-flow-node' }), h('text', { x: 636, y: 38 + (index + 0.5) * 272 / flowTargets.length, className: 'hk-flow-label' }, name.length > 26 ? name.slice(0, 24) + '…' : name)))
+			) : h('p', { className: 'hk-muted' }, __('No session entry and exit paths are available in this period.', 'wp-hogkit'))
+		));
+		const countryBreakdown = advancedReport?.breakdowns?.countries || [];
+		const countryLookup = new Map(countryBreakdown.map(item => [countryKey(item.name), item]));
+		const countryMatch = name => {
+			const key = countryKey(name);
+			const direct = countryLookup.get(key) || countryLookup.get(countryAliases[key]);
+			if (direct) return direct;
+			const reverse = Object.keys(countryAliases).find(alias => countryAliases[alias] === key);
+			return reverse ? countryLookup.get(reverse) : undefined;
+		};
+		const mappedCountries = (worldMap || []).map(country => {
+			const row = countryMatch(country.name);
+			return { ...country, row, value: row?.ranges?.[days]?.[mapMetric] || 0 };
+		});
+		const mapMaximum = Math.max(1, ...mappedCountries.map(country => country.value));
+		const selectedCountry = mappedCountries.find(country => country.name === selectedMapCountry) || null;
+		const countryRows = mappedCountries.filter(country => country.value > 0).sort((a, b) => b.value - a.value).slice(0, 10).map(country => ({ key: country.name, name: country.name, value: country.value }));
+		const mapMetricLabel = ({ visitors: __('visitors', 'wp-hogkit'), pageviews: __('pageviews', 'wp-hogkit'), sessions: __('sessions', 'wp-hogkit') })[mapMetric];
+		const countryMap = section(__('Country activity', 'wp-hogkit'), h('div', { className: 'hk-stack' },
+			h('div', { className: 'hk-analytics-toolbar' }, h('label', { htmlFor: 'hk-map-metric' }, __('Measure', 'wp-hogkit')),
+				h('select', { id: 'hk-map-metric', value: mapMetric, onChange: event => { setMapMetric(event.target.value); setSelectedMapCountry(''); } },
+					h('option', { value: 'visitors' }, __('Visitors', 'wp-hogkit')), h('option', { value: 'pageviews' }, __('Pageviews', 'wp-hogkit')), h('option', { value: 'sessions' }, __('Sessions', 'wp-hogkit')))),
+			worldMapError ? h('p', { className: 'hk-feedback', role: 'alert' }, worldMapError) : null,
+			!worldMap && !worldMapError ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading the local world map…', 'wp-hogkit')) : null,
+			worldMap ? h('div', { className: 'hk-map-layout' },
+				h('div', { className: 'hk-map-canvas' },
+					h('svg', { className: 'hk-world-map', viewBox: '0 0 960 500', role: 'group', 'aria-label': __('Interactive world map. Select a country to inspect its analytics.', 'wp-hogkit') },
+						mappedCountries.map(country => {
+							const level = country.value > 0 ? Math.min(4, Math.ceil(country.value / mapMaximum * 4)) : 0;
+							const isSelected = selectedMapCountry === country.name;
+							const valueText = country.value.toLocaleString() + ' ' + mapMetricLabel;
+							return h('path', { key: country.id, d: country.path, className: `hk-map-country level-${level}${isSelected ? ' is-selected' : ''}`, tabIndex: 0, role: 'button', 'aria-pressed': isSelected, 'aria-label': country.name + ': ' + valueText, title: country.name + ': ' + valueText, onClick: () => setSelectedMapCountry(country.name), onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedMapCountry(country.name); } } });
+						})
+					),
+					h('div', { className: 'hk-map-legend', 'aria-label': __('Less to more', 'wp-hogkit') },
+						h('span', null, __('Low', 'wp-hogkit')),
+						[1, 2, 3, 4].map(level => h('span', { key: level, className: `hk-map-legend-swatch level-${level}`, 'aria-hidden': 'true' })),
+						h('span', null, mapMaximum.toLocaleString())
+					)
+				),
+				h('div', { className: 'hk-map-details' },
+					selectedCountry ? h('div', { className: 'hk-map-selection', role: 'status' }, h('strong', null, selectedCountry.name), h('span', null, selectedCountry.row ? selectedCountry.value.toLocaleString() + ' ' + mapMetricLabel : __('No data in this period', 'wp-hogkit'))) : h('p', { className: 'hk-muted' }, __('Select a country on the map or in the ranking.', 'wp-hogkit')),
+					h('h3', null, __('Top countries', 'wp-hogkit')),
+				horizontalBars(countryRows, mapMetricLabel, item => setSelectedMapCountry(item.key), selectedMapCountry)
+				)
+			) : null
+		));
 		const vitalLimits = { lcp: [2500, 4000], inp: [200, 500], cls: [0.1, 0.25], fcp: [1800, 3000] };
 		const vitalRows = advancedReport?.webVitals?.[vitalsMetric] || [];
 		const vitalStatus = value => {
@@ -781,11 +936,15 @@
 						h('option', { value: 'lcp' }, 'LCP'), h('option', { value: 'inp' }, 'INP'), h('option', { value: 'cls' }, 'CLS'), h('option', { value: 'fcp' }, 'FCP'))),
 				vitalRows.length ? h('div', { className: 'hk-vitals-list' }, vitalRows.map((item, index) => {
 					const value = item.ranges?.[days];
+					const p75 = value?.p75;
+					const state = p75 === null || p75 === undefined ? 'no-sample' : vitalStatus(p75).toLowerCase().replace(/\s+/g, '-');
+					const limit = vitalLimits[vitalsMetric][1];
 					return h('div', { className: 'hk-vitals-row', key: vitalsMetric + '-' + index },
 						h('span', { className: 'hk-analytics-name' }, item.path),
-						h('span', { className: 'hk-vitals-value' }, vitalValue(value?.p75)),
-						h('span', { className: 'hk-vitals-status' }, vitalStatus(value?.p75)),
-						h('span', { className: 'hk-muted' }, (value?.samples ?? 0).toLocaleString() + ' ' + __('samples', 'wp-hogkit'))
+						h('span', { className: 'hk-vitals-value' }, vitalValue(p75)),
+						h('span', { className: 'hk-vitals-status ' + state }, vitalStatus(p75)),
+						h('span', { className: 'hk-muted' }, (value?.samples ?? 0).toLocaleString() + ' ' + __('samples', 'wp-hogkit')),
+						h('span', { className: 'hk-vitals-track', 'aria-hidden': 'true' }, h('span', { className: 'hk-vitals-fill ' + state, style: { width: p75 === null || p75 === undefined ? '0%' : Math.min(100, p75 / (limit * 1.5) * 100) + '%' } }))
 					);
 				})) : h('p', { className: 'hk-muted' }, __('No Web Vitals samples are available for this metric and period yet.', 'wp-hogkit')),
 				h('p', { className: 'hk-muted' }, __('HogKit configures web-vitals capture for eligible public visits. Also enable Web Vitals autocapture in your PostHog project settings. Data begins after both settings are active; it is not backfilled.', 'wp-hogkit'))
@@ -850,9 +1009,9 @@
 					listSection(__('Top traffic sources', 'wp-hogkit'), report.topSources, 'name', 'visitors', __('visitors', 'wp-hogkit')),
 					listSection(__('Conversion goals', 'wp-hogkit'), report.goals, 'name', 'conversions', __('conversions', 'wp-hogkit'))
 				) : null
-			) : tab === 'content' ? advancedEnabled ? h('div', { className: 'hk-stack' }, detailError, detailedSection(__('Top pages', 'wp-hogkit'), 'pages'), detailedSection(__('Entry pages', 'wp-hogkit'), 'entry_pages', __('visitors', 'wp-hogkit')), detailedSection(__('Exit pages', 'wp-hogkit'), 'exit_pages', __('visitors', 'wp-hogkit')), detailedSection(__('Outbound destinations', 'wp-hogkit'), 'outbound_domains')) : enablePanel
-			: tab === 'acquisition' ? advancedEnabled ? h('div', { className: 'hk-analytics-detail-grid' }, detailError, detailedSection(__('Traffic channels', 'wp-hogkit'), 'channels'), detailedSection(__('Referring domains', 'wp-hogkit'), 'referrers'), detailedSection(__('UTM sources', 'wp-hogkit'), 'utm_sources'), detailedSection(__('UTM mediums', 'wp-hogkit'), 'utm_mediums'), detailedSection(__('UTM campaigns', 'wp-hogkit'), 'utm_campaigns')) : enablePanel
-			: tab === 'audience' ? advancedEnabled ? h('div', { className: 'hk-stack' }, detailError, h('div', { className: 'hk-analytics-detail-grid' }, detailedSection(__('Countries', 'wp-hogkit'), 'countries'), detailedSection(__('Regions', 'wp-hogkit'), 'regions'), detailedSection(__('Cities', 'wp-hogkit'), 'cities'), detailedSection(__('Device types', 'wp-hogkit'), 'device_types'), detailedSection(__('Browsers', 'wp-hogkit'), 'browsers'), detailedSection(__('Operating systems', 'wp-hogkit'), 'operating_systems')), activeSection, h('p', { className: 'hk-muted' }, __('If geography is empty, check that PostHog GeoIP processing is enabled for this project.', 'wp-hogkit'))) : enablePanel
+			) : tab === 'content' ? advancedEnabled ? h('div', { className: 'hk-stack' }, detailError, h('div', { className: 'hk-analytics-detail-grid' }, detailedSection(__('Top pages', 'wp-hogkit'), 'pages', 'pageviews', __('pageviews', 'wp-hogkit')), detailedSection(__('Entry pages', 'wp-hogkit'), 'entry_pages', 'sessions', __('sessions', 'wp-hogkit')), detailedSection(__('Exit pages', 'wp-hogkit'), 'exit_pages', 'sessions', __('sessions', 'wp-hogkit')), detailedSection(__('Outbound destinations', 'wp-hogkit'), 'outbound_domains', 'visitors', __('visitors', 'wp-hogkit'))), flowSection) : enablePanel
+			: tab === 'acquisition' ? advancedEnabled ? h('div', { className: 'hk-stack' }, detailError, h('div', { className: 'hk-analytics-detail-grid' }, channelDonut, detailedSection(__('Referring domains', 'wp-hogkit'), 'referrers'), detailedSection(__('UTM sources', 'wp-hogkit'), 'utm_sources'), detailedSection(__('UTM mediums', 'wp-hogkit'), 'utm_mediums'), detailedSection(__('UTM campaigns', 'wp-hogkit'), 'utm_campaigns'))) : enablePanel
+			: tab === 'audience' ? advancedEnabled ? h('div', { className: 'hk-stack' }, detailError, countryMap, h('div', { className: 'hk-analytics-detail-grid' }, detailedSection(__('Regions', 'wp-hogkit'), 'regions'), detailedSection(__('Cities', 'wp-hogkit'), 'cities'), detailedSection(__('Device types', 'wp-hogkit'), 'device_types'), detailedSection(__('Browsers', 'wp-hogkit'), 'browsers'), detailedSection(__('Operating systems', 'wp-hogkit'), 'operating_systems')), activeSection, h('p', { className: 'hk-muted' }, __('If geography is empty, check that PostHog GeoIP processing is enabled for this project.', 'wp-hogkit'))) : enablePanel
 			: advancedEnabled ? h('div', { className: 'hk-stack' }, detailError, performanceSection) : enablePanel
 		);
 	}
