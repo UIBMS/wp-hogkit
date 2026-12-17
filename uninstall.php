@@ -33,6 +33,20 @@ if ( is_array( $wphogkit_tracking ) && 4 === count( $wphogkit_tracking ) &&
 	is_string( $wphogkit_tracking['token'] ?? null ) && 1 === preg_match( '/\Aphc_[A-Za-z0-9._~-]{16,512}\z/D', $wphogkit_tracking['token'] ) ) {
 	delete_option( Identifiers::TRACKING_OPTION );
 }
+$wphogkit_preferences = get_option( Identifiers::TRACKING_PREFERENCES_OPTION, null );
+if ( is_array( $wphogkit_preferences ) && 4 === count( $wphogkit_preferences ) && 1 === ( $wphogkit_preferences['version'] ?? null ) &&
+	in_array( $wphogkit_preferences['audience'] ?? null, array( 'all', 'exclude_admins', 'exclude_logged_in' ), true ) &&
+	in_array( $wphogkit_preferences['storage'] ?? null, array( 'default', 'localStorage', 'memory', 'cookieless' ), true ) &&
+	in_array( $wphogkit_preferences['profiles'] ?? null, array( 'default', 'never' ), true ) ) {
+	delete_option( Identifiers::TRACKING_PREFERENCES_OPTION );
+}
+$wphogkit_live = get_option( Identifiers::LIVE_REPORT_OPTION, null );
+if ( is_array( $wphogkit_live ) && 4 === count( $wphogkit_live ) && 1 === ( $wphogkit_live['version'] ?? null ) &&
+	in_array( $wphogkit_live['region'] ?? null, array( 'eu', 'us' ), true ) &&
+	is_string( $wphogkit_live['project_id'] ?? null ) && 1 === preg_match( '/\A[1-9][0-9]{0,15}\z/D', $wphogkit_live['project_id'] ) &&
+	is_string( $wphogkit_live['host'] ?? null ) && 1 === preg_match( '/\A[a-z0-9.-]{1,253}\z/D', $wphogkit_live['host'] ) ) {
+	delete_option( Identifiers::LIVE_REPORT_OPTION );
+}
 delete_option( Identifiers::SETTINGS_OPTION );
 delete_option( Identifiers::SCHEMA_OPTION );
 $wphogkit_modules = get_option( Identifiers::MODULES_OPTION, null );

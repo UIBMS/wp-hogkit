@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace WPHogKit\Core\Connection;
 
+
 final class Transport {
 	public const MAX_RESPONSE = 65536;
 
@@ -120,7 +121,7 @@ final class Transport {
 		if ( 1 !== preg_match( '/\A[a-z0-9.-]{1,253}\z/D', $host ) ) {
 			return AnalyticsResponse::failure( 'invalid_site_host' );
 		}
-		$query = "SELECT count() FROM events WHERE event = '\$pageview' AND timestamp >= now() - INTERVAL 24 HOUR AND timestamp <= now() AND properties.\$host = '" . $host . "'";
+		$query = "SELECT countIf(event = '\$pageview') AS pageviews, countIf(event = '\$pageleave') AS pageleaves, uniqIf(properties.\$pathname, event = '\$pageview' AND notEmpty(coalesce(properties.\$pathname, ''))) AS pages, uniqIf(\$session_id, event = '\$pageview' AND notEmpty(coalesce(\$session_id, ''))) AS sessions FROM events WHERE event IN ('\$pageview', '\$pageleave') AND timestamp >= now() - INTERVAL 24 HOUR AND timestamp <= now() AND properties.\$host = '" . $host . "'";
 		$body  = wp_json_encode( array( 'query' => array( 'kind' => 'HogQLQuery', 'query' => $query ), 'name' => 'WP HogKit tracking verification' ) );
 		if ( ! is_string( $body ) ) {
 			return AnalyticsResponse::failure( 'invalid_request' );
@@ -131,14 +132,99 @@ final class Transport {
 			return $result;
 		}
 		$rows = $result->data['results'] ?? null;
-		$count = is_array( $rows ) && isset( $rows[0] ) && is_array( $rows[0] ) ? ( $rows[0][0] ?? null ) : null;
-		if ( ! is_int( $count ) || $count < 0 ) {
+		$row = is_array( $rows ) && 1 === count( $rows ) ? ( $rows[0] ?? null ) : null;
+		if ( ! is_array( $row ) || 4 !== count( $row ) ) {
 			return AnalyticsResponse::failure( 'invalid_response' );
 		}
-		return AnalyticsResponse::success( array( 'pageviews' => $count, 'host' => $host, 'checkedAtUtc' => gmdate( 'Y-m-d H:i:s' ) ) );
+		foreach ( $row as $count ) {
+			if ( ! is_int( $count ) || $count < 0 ) {
+				return AnalyticsResponse::failure( 'invalid_response' );
+			}
+		}
+		return AnalyticsResponse::success( array( 'pageviews' => $row[0], 'pageleaves' => $row[1], 'pages' => $row[2], 'sessions' => $row[3], 'host' => $host, 'checkedAtUtc' => gmdate( 'Y-m-d H:i:s' ) ) );
 	}
 
-	private function analytics_request( #[\SensitiveParameter] Profile $profile, string $url, ?string $body = null ): AnalyticsResponse {
+	/** Stable pinned version; today is explicitly UTC and host-specific. */
+	private static function live_query( string $host ): string {
+		return "SELECT toString(toDate(toTimeZone(now(), 'UTC'))) AS report_date, countIf(event = '\$pageview') AS pageviews, uniqIf(person_id, event = '\$pageview') AS visitors, uniqIf(\$session_id, event = '\$pageview' AND notEmpty(coalesce(\$session_id, ''))) AS sessions, countIf(event = '\$pageleave') AS pageleaves FROM events WHERE event IN ('\$pageview', '\$pageleave') AND timestamp >= toStartOfDay(toTimeZone(now(), 'UTC')) AND timestamp <= now() AND properties.\$host = '" . $host . "'";
+	}
+
+	public function setup_live_report( #[\SensitiveParameter] Profile $profile, string $host ): AnalyticsResponse {
+		if ( ! LiveEndpoint::valid_host( $host ) ) {
+			return AnalyticsResponse::failure( 'invalid_site_host' );
+		}
+		$name = LiveEndpoint::endpoint_name( $host );
+		$url = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/endpoints/';
+		$query = self::live_query( $host );
+		$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . LiveEndpoint::ENDPOINT_VERSION );
+		if ( ! $existing->ok ) {
+			if ( 'not_found' !== $existing->error ) {
+				return $existing;
+			}
+			$body = wp_json_encode( array(
+				'name' => $name,
+				'description' => 'WP HogKit: aggregate traffic since midnight UTC for ' . $host . '. Site-specific, includes test accounts.',
+				'query' => array( 'kind' => 'HogQLQuery', 'query' => $query ),
+				'data_freshness_seconds' => LiveEndpoint::FRESHNESS,
+				'is_materialized' => false,
+				'is_active' => true,
+			) );
+			if ( ! is_string( $body ) ) {
+				return AnalyticsResponse::failure( 'invalid_request' );
+			}
+			$created = $this->analytics_request( $profile, $url, $body, 201 );
+			if ( ! $created->ok ) {
+				return $created;
+			}
+			$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . LiveEndpoint::ENDPOINT_VERSION );
+		}
+		if ( ! $existing->ok ) {
+			return $existing;
+		}
+		// Never attach to a conflicting or edited query.
+		$definition = $existing->data['query'] ?? null;
+		if ( ! is_array( $definition ) || 'HogQLQuery' !== ( $definition['kind'] ?? null ) || $query !== ( $definition['query'] ?? null ) ) {
+			return AnalyticsResponse::failure( 'endpoint_conflict' );
+		}
+		return $this->live_report( $profile, $host );
+	}
+
+	public function live_report( #[\SensitiveParameter] Profile $profile, string $host ): AnalyticsResponse {
+		if ( ! LiveEndpoint::valid_host( $host ) ) {
+			return AnalyticsResponse::failure( 'invalid_site_host' );
+		}
+		$url = Profile::HOSTS[ $profile->region ] . '/api/environments/' . $profile->project_id . '/endpoints/' . LiveEndpoint::endpoint_name( $host ) . '/run?version=' . LiveEndpoint::ENDPOINT_VERSION;
+		$result = $this->analytics_request( $profile, $url );
+		if ( ! $result->ok ) {
+			return $result;
+		}
+		$columns = array( 'report_date', 'pageviews', 'visitors', 'sessions', 'pageleaves' );
+		$rows = $result->data['results'] ?? null;
+		if ( ! is_array( $rows ) || 1 !== count( $rows ) || ! isset( $rows[0] ) || ! is_array( $rows[0] ) ) {
+			return AnalyticsResponse::failure( 'invalid_response' );
+		}
+		$row = $rows[0];
+		if ( array_is_list( $row ) ) {
+			if ( $columns !== ( $result->data['columns'] ?? null ) || count( $columns ) !== count( $row ) ) {
+				return AnalyticsResponse::failure( 'invalid_response' );
+			}
+			$row = array_combine( $columns, $row );
+		}
+		if ( ! isset( $row['report_date'] ) || ! is_string( $row['report_date'] ) || gmdate( 'Y-m-d' ) !== $row['report_date'] ) {
+			return AnalyticsResponse::failure( 'live_date_stale' );
+		}
+		$data = array( 'date' => $row['report_date'], 'host' => $host, 'fetchedAtUtc' => gmdate( 'Y-m-d H:i:s' ) );
+		foreach ( array_slice( $columns, 1 ) as $field ) {
+			$count = $row[ $field ] ?? null;
+			if ( ! is_int( $count ) || $count < 0 ) {
+				return AnalyticsResponse::failure( 'invalid_response' );
+			}
+			$data[ $field ] = $count;
+		}
+		return AnalyticsResponse::success( $data );
+	}
+
+	private function analytics_request( #[\SensitiveParameter] Profile $profile, string $url, ?string $body = null, int $expected_status = 200 ): AnalyticsResponse {
 		try {
 			$args = array(
 					'timeout'             => 20,
@@ -167,7 +253,7 @@ final class Transport {
 			return AnalyticsResponse::failure( 'network' );
 		}
 		$status = (int) wp_remote_retrieve_response_code( $response );
-		if ( 200 !== $status ) {
+		if ( $expected_status !== $status ) {
 			return AnalyticsResponse::failure(
 				match ( true ) {
 					401 === $status => 'unauthorized',

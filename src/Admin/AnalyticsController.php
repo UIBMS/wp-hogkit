@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace WPHogKit\Admin;
 
 use WPHogKit\Analytics\AnalyticsService;
+use WPHogKit\Analytics\LiveReport;
 use WPHogKit\Core\Connection\Connection;
 use WPHogKit\Core\Security\PermissionPolicy;
 use WPHogKit\Core\Storage\ModuleSettings;
@@ -42,6 +43,18 @@ final class AnalyticsController {
 		$operation = isset( $_POST['operation'] ) && is_string( $_POST['operation'] ) ? sanitize_text_field( wp_unslash( $_POST['operation'] ) ) : 'report';
 		if ( 'verify' === $operation ) {
 			$result = ( new Connection() )->verify_pageviews();
+			if ( ! $result->ok ) {
+				wp_send_json_error( array( 'code' => $result->error, 'http_status' => $result->http_status ), 502 );
+			}
+			wp_send_json_success( $result->data );
+		}
+		if ( in_array( $operation, array( 'live', 'live_enable', 'live_disable' ), true ) ) {
+			$live = new LiveReport();
+			$result = match ( $operation ) {
+				'live_enable' => $live->enable(),
+				'live_disable' => $live->disable(),
+				default => $live->report( Settings::read()->cache_bytes ),
+			};
 			if ( ! $result->ok ) {
 				wp_send_json_error( array( 'code' => $result->error, 'http_status' => $result->http_status ), 502 );
 			}

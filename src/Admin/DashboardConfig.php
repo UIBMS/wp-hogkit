@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace WPHogKit\Admin;
 
 use WPHogKit\Core\Connection\Connection;
+use WPHogKit\Analytics\TrackingPreferences;
+use WPHogKit\Analytics\LiveReport;
 use WPHogKit\Core\Storage\ModuleSettings;
 use WPHogKit\Core\Module\Catalog;
 use WPHogKit\Core\Module\ModuleManager;
@@ -64,6 +66,7 @@ final class DashboardConfig {
 			$details = $connection->summary( true );
 			$config['analytics'] = array(
 				'trackingReady' => $details['trackingReady'] ?? false,
+				'liveEnabled' => LiveReport::enabled( $details ),
 				'region' => $details['region'] ?? null,
 				'projectId' => $details['projectId'] ?? null,
 				'enabled'                => isset( $intent['web-analytics'] ),
@@ -86,6 +89,15 @@ final class DashboardConfig {
 				'secure' => is_ssl(),
 			);
 			$config['connectionNotice'] = ConnectionController::notice();
+			try {
+				$config['trackingPreferences'] = TrackingPreferences::read();
+				$config['trackingAction'] = array(
+					'url' => admin_url( 'admin-post.php' ),
+					'nonce' => wp_create_nonce( TrackingController::ACTION ),
+				);
+			} catch ( \Throwable $error ) {
+				// Unknown option format: don't offer a destructive replacement.
+			}
 		} elseif ( ( 'overview' === $view && PermissionPolicy::can_manage_settings() ) || ( 'diagnostics' === $view && PermissionPolicy::can_view_diagnostics() ) ) {
 			$config['connection'] = $connection->summary();
 			if ( 'overview' === $view && PermissionPolicy::can_manage_settings() ) {

@@ -137,6 +137,27 @@ final class Connection {
 		return is_string( $host ) ? $this->transport->verify_pageviews( $profile, strtolower( $host ) ) : AnalyticsResponse::failure( 'invalid_site_host' );
 	}
 
+	public function setup_live_report(): AnalyticsResponse {
+		return $this->request_live_report( true );
+	}
+
+	public function live_report(): AnalyticsResponse {
+		return $this->request_live_report( false );
+	}
+
+	private function request_live_report( bool $setup ): AnalyticsResponse {
+		try {
+			$profile = Vault::open( get_option( Identifiers::CONNECTION_OPTION, null ) )['profile'];
+		} catch ( \Throwable $error ) {
+			return AnalyticsResponse::failure( 'connection_locked' );
+		}
+		$host = LiveEndpoint::host();
+		if ( null === $host ) {
+			return AnalyticsResponse::failure( 'invalid_site_host' );
+		}
+		return $setup ? $this->transport->setup_live_report( $profile, $host ) : $this->transport->live_report( $profile, $host );
+	}
+
 	public function disconnect(): Result {
 		$record = get_option( Identifiers::CONNECTION_OPTION, null );
 		if ( null === $record ) {
