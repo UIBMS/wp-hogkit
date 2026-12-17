@@ -87,7 +87,7 @@ final class AdminPage {
 		?>
 		<div id="wphogkit-root" class="wrap" data-config="<?php echo esc_attr( $json ); ?>">
 			<p><?php esc_html_e( 'Loading WP HogKit…', 'wp-hogkit' ); ?></p>
-			<noscript><p><?php esc_html_e( 'JavaScript is required for the HogKit administration interface. No tracking is active.', 'wp-hogkit' ); ?></p></noscript>
+			<noscript><p><?php esc_html_e( 'JavaScript is required for the HogKit administration interface.', 'wp-hogkit' ); ?></p></noscript>
 		</div>
 		<?php
 	}

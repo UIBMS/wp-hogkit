@@ -73,7 +73,7 @@ final class Connection {
 		}
 	}
 
-	/** Manual recheck is read-only, including locally. */
+	/** Manual recheck verifies access and synchronizes the public token without rewriting private credentials. */
 	public function test(): Result {
 		$record = get_option( Identifiers::CONNECTION_OPTION, null );
 		if ( null === $record ) {

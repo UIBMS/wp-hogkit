@@ -76,7 +76,9 @@ final class FrontendTracking {
 		defaults: '2026-08-30',
 		capture_pageview: true,
 		capture_pageleave: 'if_capture_pageview',
-		autocapture: true
+		autocapture: true,
+		disable_session_recording: true,
+		disable_surveys: true
 	}, __WPHOGKIT_OPTIONS__));
 })(window, document);
 JS;

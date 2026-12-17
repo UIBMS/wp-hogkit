@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 require_once dirname( __DIR__ ) . '/src/Bootstrap/Autoloader.php';
 \WPHogKit\Bootstrap\Autoloader::register();
-define( 'WPHOGKIT_VERSION', '0.0.5' );
+define( 'WPHOGKIT_VERSION', '0.0.13' );
 
 use WPHogKit\Admin\DashboardConfig;
 use WPHogKit\Admin\Navigation;
@@ -54,6 +54,8 @@ function add_query_arg( array $args, string $url ): string { return $url . '?' .
 function admin_url( string $path ): string { return 'https://test.invalid/wp-admin/' . $path; }
 function esc_url_raw( string $url ): string { return $url; }
 function is_ssl(): bool { return true; }
+function home_url(): string { return 'https://fixture.invalid'; }
+function wp_parse_url( string $url, int $component ): mixed { return parse_url( $url, $component ); }
 function wp_create_nonce( string $action ): string { return 'fixture-' . $action; }
 
 function check( bool $condition, string $label ): void {
@@ -160,4 +162,7 @@ check( in_array( 'analytics', Navigation::views(), true ), 'Manager receives ana
 check( 3000000 === $config['storage']['cache_bytes'] && isset( $config['links']['settings'] ), 'Authorized settings shows saved limit' );
 check( ! isset( DashboardConfig::build( $settings, 'overview' )['storage'] ), 'Even manager receives storage only on settings screen' );
 check( ! Preferences::save_appearance( 12, 'invalid' ) && Preferences::save_appearance( 12, 'light' ) && 'light' === Preferences::appearance( 12 ), 'Preference validation and persistence' );
+check( Preferences::remember( 12, 'analytics' ) && Preferences::save_dashboard( 12, 'overview', array( 'web-analytics:traffic' ) ), 'Dashboard preferences saved' );
+check( 'light' === Preferences::appearance( 12 ) && 'analytics' === Preferences::dashboard( 12 )['last'], 'Independent preference fields retained' );
+check( ! Preferences::save_dashboard( 12, 'auto', array( array() ) ) && ! Preferences::save_dashboard( 12, 'auto', array( 'invalid' ) ), 'Invalid widget IDs rejected' );
 echo "PASS: settings validation, no destructive defaults, known schema upgrade, failure handling, scoped permissions and safe payload.\n";

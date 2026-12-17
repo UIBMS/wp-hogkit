@@ -11,24 +11,33 @@ use WPHogKit\Core\Security\PermissionPolicy;
 use WPHogKit\Core\Storage\ModuleSettings;
 
 final class DashboardState {
-	public static function manager(): ModuleManager {
+	/** @return array{manager:ModuleManager,intent:array<string,bool>,available:bool} */
+	public static function build( string $connection_state ): array {
 		try {
 			$intent = ModuleSettings::read();
+			$available = true;
 		} catch ( \Throwable $error ) {
 			$intent = array();
+			$available = false;
 		}
-		$connected = 'saved' === ( ( new Connection() )->summary()['state'] ?? '' );
-		$manager = new ModuleManager( Catalog::registry(), $intent, $connected ? array( 'web-analytics' ) : array() );
+		$manager = new ModuleManager( Catalog::registry(), $intent, 'saved' === $connection_state ? array( 'web-analytics' ) : array() );
 		$manager->boot_admin();
-		return $manager;
+		return array( 'manager' => $manager, 'intent' => $intent, 'available' => $available );
+	}
+
+	public static function manager(): ModuleManager {
+		return self::build( ( new Connection() )->summary()['state'] )['manager'];
+	}
+
+	private static function route( string $workspace ): string {
+		return 'web-analytics' === $workspace ? 'analytics' : $workspace;
 	}
 
 	/** @return array<string,string> Registered, accessible product workspaces keyed by route. */
 	public static function workspaces( ModuleManager $manager ): array {
-		$routes = array( 'web-analytics' => 'analytics' );
 		$active = array();
 		foreach ( $manager->workspaces() as $workspace ) {
-			$view = $routes[ $workspace['id'] ] ?? $workspace['id'];
+			$view = self::route( $workspace['id'] );
 			if ( in_array( $view, Navigation::views(), true ) && ! in_array( $view, array( 'overview', 'products', 'settings', 'diagnostics' ), true ) ) {
 				$active[ $view ] = $workspace['label'];
 			}
@@ -44,7 +53,7 @@ final class DashboardState {
 		$active = self::workspaces( $manager );
 		$widgets = array();
 		foreach ( $manager->widgets() as $widget ) {
-			$view = 'web-analytics' === $widget['workspace'] ? 'analytics' : $widget['workspace'];
+			$view = self::route( $widget['workspace'] );
 			if ( isset( $active[ $view ] ) ) {
 				$widget['view'] = $view;
 				$widgets[] = $widget;

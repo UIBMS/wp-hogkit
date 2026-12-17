@@ -39,7 +39,7 @@ final class LiveReport {
 	}
 
 	/** Only explicit admin setup creates an endpoint. Existing endpoints are never edited. */
-	public function enable(): AnalyticsResponse {
+	public function enable( int $limit ): AnalyticsResponse {
 		$binding = self::binding( $this->connection->summary( true ) );
 		if ( null === $binding ) {
 			return AnalyticsResponse::failure( 'not_connected' );
@@ -53,7 +53,13 @@ final class LiveReport {
 			return $result;
 		}
 		update_option( Identifiers::LIVE_REPORT_OPTION, $binding, false );
-		return $binding === get_option( Identifiers::LIVE_REPORT_OPTION, null ) ? AnalyticsResponse::success( array( 'enabled' => true ) ) : AnalyticsResponse::failure( 'settings_unavailable' );
+		if ( $binding !== get_option( Identifiers::LIVE_REPORT_OPTION, null ) ) {
+			return AnalyticsResponse::failure( 'settings_unavailable' );
+		}
+		$data = $result->data;
+		$data['cached'] = false;
+		AnalyticsCache::put( self::cache_key( $binding ), $data, $limit );
+		return AnalyticsResponse::success( array( 'enabled' => true ) );
 	}
 
 	/** Disable locally; no remote deletion, including on uninstall. */
@@ -66,12 +72,18 @@ final class LiveReport {
 		return null === get_option( Identifiers::LIVE_REPORT_OPTION, null ) ? AnalyticsResponse::success( array( 'enabled' => false ) ) : AnalyticsResponse::failure( 'settings_unavailable' );
 	}
 
+	/** @param array<string,int|string> $binding */
+	private static function cache_key( array $binding ): string {
+		return hash( 'sha256', implode( '|', array( 'live-report-v1', $binding['region'], $binding['project_id'], $binding['host'], gmdate( 'Y-m-d' ) ) ) );
+	}
+
 	public function report( int $limit ): AnalyticsResponse {
 		$details = $this->connection->summary( true );
-		if ( ! self::enabled( $details ) ) {
+		$binding = self::binding( $details );
+		if ( null === $binding || $binding !== get_option( Identifiers::LIVE_REPORT_OPTION, null ) ) {
 			return AnalyticsResponse::failure( 'live_disabled' );
 		}
-		$key = hash( 'sha256', implode( '|', array( 'live-report-v1', $details['region'], $details['projectId'], LiveEndpoint::host(), gmdate( 'Y-m-d' ) ) ) );
+		$key = self::cache_key( $binding );
 		$cached = AnalyticsCache::get( $key, $limit );
 		if ( null !== $cached ) {
 			$cached['cached'] = true;

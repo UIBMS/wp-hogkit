@@ -51,7 +51,7 @@ final class AnalyticsController {
 		if ( in_array( $operation, array( 'live', 'live_enable', 'live_disable' ), true ) ) {
 			$live = new LiveReport();
 			$result = match ( $operation ) {
-				'live_enable' => $live->enable(),
+				'live_enable' => $live->enable( Settings::read()->cache_bytes ),
 				'live_disable' => $live->disable(),
 				default => $live->report( Settings::read()->cache_bytes ),
 			};

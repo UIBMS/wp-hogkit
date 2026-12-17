@@ -207,7 +207,7 @@
 						config.moduleAction && product.id === 'web-analytics' && product.implementation === 'installed' ? h('form', { method: 'post', action: config.moduleAction.url },
 							h('input', { type: 'hidden', name: 'action', value: 'wphogkit_module' }),
 							h('input', { type: 'hidden', name: '_wpnonce', value: config.moduleAction.nonce }),
-							h('input', { type: 'hidden', name: 'module_id', value: 'web-analytics' }),
+							h('input', { type: 'hidden', name: 'module_id', value: product.id }),
 							h('input', { type: 'hidden', name: 'operation', value: product.intent === 'enabled' ? 'disable' : 'enable' }),
 							h('button', { type: 'submit', className: 'hk-button' }, product.intent === 'enabled' ? __('Disable', 'wp-hogkit') : __('Enable', 'wp-hogkit'))
 						) : null
@@ -227,15 +227,12 @@
 				return;
 			}
 			const controller = new window.AbortController();
-			const body = new window.URLSearchParams({ action: 'wphogkit_analytics', _ajax_nonce: analytics.nonce, days: '7' });
-			window.fetch(analytics.action, { method: 'POST', credentials: 'same-origin', signal: controller.signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString() })
-				.then(response => response.json().then(payload => ({ response, payload })))
-				.then(({ response, payload }) => {
-					if (!response.ok || payload?.success !== true || !isRecord(payload.data?.metrics)) throw new Error(Object.hasOwn(analyticsErrors, payload?.data?.code) ? analyticsErrors[payload.data.code] : analyticsErrors.default);
-					if (!controller.signal.aborted) setReport(payload.data);
-				}).catch(reason => {
-					if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : analyticsErrors.default);
-				}).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+			requestAnalytics(analytics, { days: '7' }, controller.signal).then(result => {
+				if (!validDigest(result)) throw new Error(analyticsErrors.invalid_response);
+				if (!controller.signal.aborted) setReport(result);
+			}).catch(reason => {
+				if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : analyticsErrors.default);
+			}).finally(() => { if (!controller.signal.aborted) setLoading(false); });
 			return () => controller.abort();
 		}, [analytics]);
 		return section(widget.label, h('div', { className: 'hk-stack' },
@@ -401,11 +398,11 @@
 				section(__('Connection', 'wp-hogkit'), connectionPanel()),
 				section(__('Privacy and collection', 'wp-hogkit'), h('div', null,
 					status(__('Website tracking', 'wp-hogkit'), !config.tracking.enabled ? __('Disabled in Products', 'wp-hogkit') : config.tracking.ready ? __('Configured for public pages', 'wp-hogkit') : __('Waiting for tracking setup', 'wp-hogkit')),
-					h('p', null, !config.tracking.enabled ? __('Enable Web Analytics in Products to add PostHog tracking to public pages.', 'wp-hogkit') : config.tracking.ready ? __('PostHog loads on public pages and captures pageviews and autocapture events while Web Analytics is enabled. Disable Web Analytics in Products to stop new collection.', 'wp-hogkit') : __('Use Test & sync tracking in Connection settings to retrieve the public project token.', 'wp-hogkit')),
+					h('p', null, !config.tracking.enabled ? __('Enable Web Analytics in Products to add PostHog tracking to public pages.', 'wp-hogkit') : config.tracking.ready ? __('PostHog captures pageviews and autocapture events on eligible public pages, subject to your collection settings. Session recording and surveys are disabled until their own integrations are available. Disable Web Analytics in Products to stop HogKit collection.', 'wp-hogkit') : __('Use Test & sync tracking in Connection settings to retrieve the public project token.', 'wp-hogkit')),
 					trackingPreferencesForm()
 				)),
 				section(__('Data & Storage', 'wp-hogkit'), h('div', null,
-					h('p', { className: 'hk-muted' }, __('Configured limits. Storage controls and tables are not implemented yet.', 'wp-hogkit')),
+					h('p', { className: 'hk-muted' }, __('Report caching is active. Editable quotas, diagnostics storage and historical storage are not implemented yet.', 'wp-hogkit')),
 					status(__('Report cache', 'wp-hogkit'), mb(storage.cache_bytes) + ' MB'),
 					status(__('Diagnostics', 'wp-hogkit'), mb(storage.diagnostics_bytes) + ' MB'),
 					status(__('Historical analytics', 'wp-hogkit'), mb(storage.history_bytes) + ' MB'),
@@ -424,7 +421,7 @@
 				status(__('Plugin version', 'wp-hogkit'), config.version),
 				status(__('Module engine', 'wp-hogkit'), __('Available', 'wp-hogkit')),
 				status(__('Database schema', 'wp-hogkit'), __('Foundation and connection', 'wp-hogkit')),
-				status(__('PostHog SDK', 'wp-hogkit'), __('Not loaded', 'wp-hogkit')),
+				status(__('PostHog SDK', 'wp-hogkit'), __('Excluded from admin pages', 'wp-hogkit')),
 				status(__('PostHog connection', 'wp-hogkit'), connectionLabel()),
 				status(__('Remote requests', 'wp-hogkit'), __('Connection verification and Analytics reports', 'wp-hogkit')),
 				status(__('Background jobs', 'wp-hogkit'), __('None', 'wp-hogkit')),
@@ -450,12 +447,43 @@
 		network: __('The request could not reach PostHog. Check server HTTPS access and try again.', 'wp-hogkit'),
 		default: __('The analytics report could not be loaded. Check the connection and try again.', 'wp-hogkit')
 	};
+	// Shared AJAX boundary: never display raw transport exceptions or remote response bodies.
+	async function requestAnalytics(analytics, fields, signal, errors = {}) {
+		const body = new window.URLSearchParams({ action: 'wphogkit_analytics', _ajax_nonce: analytics.nonce, ...fields });
+		let response;
+		try {
+			response = await window.fetch(analytics.action, { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString() });
+		} catch {
+			throw new Error(analyticsErrors.network);
+		}
+		const payload = await response.json().catch(() => { throw new Error(analyticsErrors.wp_response); });
+		if (!response.ok || payload?.success !== true || !isRecord(payload.data)) {
+			const code = payload?.data?.code;
+			let message = Object.hasOwn(errors, code) ? errors[code] : Object.hasOwn(analyticsErrors, code) ? analyticsErrors[code] : analyticsErrors.default;
+			const status = payload?.data?.http_status;
+			if (Number.isInteger(status) && status >= 400 && status <= 599) message += ' ' + __('PostHog HTTP status:', 'wp-hogkit') + ' ' + status + '.';
+			throw new Error(message);
+		}
+		return payload.data;
+	}
+	function validMetric(key, value) {
+		if (key === 'averageSessionDuration') return isText(value);
+		if (key === 'bounceRate') return value === '—' || (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1);
+		return safeInteger(value);
+	}
+	function validDigest(report) {
+		const keys = ['visitors', 'pageviews', 'sessions', 'averageSessionDuration', 'bounceRate'];
+		return isRecord(report.metrics) && isRecord(report.comparison) && keys.every(key => validMetric(key, report.metrics[key])) &&
+			isRecord(report.range) && isText(report.generatedAtUtc) && Array.isArray(report.notes) && report.notes.every(isText) &&
+			Array.isArray(report.topPages) && report.topPages.every(item => isRecord(item) && typeof item.host === 'string' && isText(item.path) && safeInteger(item.visitors)) &&
+			Array.isArray(report.topSources) && report.topSources.every(item => isRecord(item) && isText(item.name) && safeInteger(item.visitors)) &&
+			Array.isArray(report.goals) && report.goals.every(item => isRecord(item) && isText(item.name) && safeInteger(item.conversions));
+	}
 	function formatMetricValue(key, value) {
-		if (value === null || value === undefined) return '—';
-		if (key === 'averageSessionDuration') return isText(value) ? value : '—';
-		if (key === 'bounceRate' && value === '—') return '—';
-		if (key === 'bounceRate') return (Math.max(0, Number(value) || 0) * 100).toFixed(1) + '%';
-		return Number(value).toLocaleString();
+		if (!validMetric(key, value)) return '—';
+		if (key === 'averageSessionDuration' || value === '—') return value;
+		if (key === 'bounceRate') return (value * 100).toFixed(1) + '%';
+		return value.toLocaleString();
 	}
 	function TodayReport({ analytics }) {
 		const [enabled, setEnabled] = useState(analytics.liveEnabled);
@@ -469,15 +497,8 @@
 			live_date_stale: __('PostHog is still serving a previous-day result. Try again after its cache refreshes.', 'wp-hogkit'),
 			not_found: __('The saved endpoint could not be found in this project. Disable and enable today’s report to reconnect it.', 'wp-hogkit')
 		};
-		async function request(operation, signal) {
-			const body = new window.URLSearchParams({ action: 'wphogkit_analytics', _ajax_nonce: analytics.nonce, operation });
-			const response = await window.fetch(analytics.action, { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString() });
-			const payload = await response.json().catch(() => { throw new Error(analyticsErrors.wp_response); });
-			if (!response.ok || payload?.success !== true || !isRecord(payload.data)) {
-				const code = payload?.data?.code;
-				throw new Error(Object.hasOwn(errors, code) ? errors[code] : Object.hasOwn(analyticsErrors, code) ? analyticsErrors[code] : analyticsErrors.default);
-			}
-			return payload.data;
+		function request(operation, signal) {
+			return requestAnalytics(analytics, { operation }, signal, errors);
 		}
 		useEffect(() => {
 			if (!enabled) return;
@@ -532,14 +553,12 @@
 			if (verifying || !analytics?.trackingReady) return;
 			setVerifying(true); setVerifyError(''); setVerification(null);
 			try {
-				const body = new window.URLSearchParams({ action: 'wphogkit_analytics', _ajax_nonce: analytics.nonce, operation: 'verify' });
-				const response = await window.fetch(analytics.action, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString() });
-				const payload = await response.json();
-				if (!response.ok || payload?.success !== true || !['pageviews', 'pageleaves', 'pages', 'sessions'].every(key => safeInteger(payload.data?.[key])) || !isText(payload.data?.host) || !isText(payload.data?.checkedAtUtc)) {
-					const code = payload?.data?.code;
-					throw new Error(code === 'forbidden' ? __('Tracking verification needs the optional query:read permission on your PostHog server key. Your normal reports still work without it.', 'wp-hogkit') : code === 'invalid_site_host' ? __('This site hostname cannot be checked automatically.', 'wp-hogkit') : Object.hasOwn(analyticsErrors, code) ? analyticsErrors[code] : analyticsErrors.default);
-				}
-				setVerification(payload.data);
+				const result = await requestAnalytics(analytics, { operation: 'verify' }, undefined, {
+					forbidden: __('Tracking verification needs the optional query:read permission on your PostHog server key. Your normal reports still work without it.', 'wp-hogkit'),
+					invalid_site_host: __('This site hostname cannot be checked automatically.', 'wp-hogkit')
+				});
+				if (!['pageviews', 'pageleaves', 'pages', 'sessions'].every(key => safeInteger(result[key])) || !isText(result.host) || !isText(result.checkedAtUtc)) throw new Error(analyticsErrors.invalid_response);
+				setVerification(result);
 			} catch (reason) { setVerifyError(reason instanceof Error && isText(reason.message) ? reason.message : analyticsErrors.default); }
 			finally { setVerifying(false); }
 		}
@@ -549,21 +568,10 @@
 			setLoading(true);
 			setReport(null);
 			setError('');
-			const body = new window.URLSearchParams({ action: 'wphogkit_analytics', _ajax_nonce: analytics.nonce, days });
-			window.fetch(analytics.action, {
-				method: 'POST', credentials: 'same-origin',
-				signal: controller.signal,
-				headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString()
-			}).then(response => response.json().then(payload => ({ response, payload })).catch(() => { throw new Error(analyticsErrors.wp_response); })).then(({ response, payload }) => {
+			requestAnalytics(analytics, { days }, controller.signal).then(result => {
 				if (controller.signal.aborted) return;
-				if (!response.ok || !payload || payload.success !== true || !isRecord(payload.data) || !isRecord(payload.data.metrics) || !isRecord(payload.data.comparison) || !Array.isArray(payload.data.topPages) || !Array.isArray(payload.data.topSources) || !Array.isArray(payload.data.goals)) {
-					const code = payload && isRecord(payload.data) && typeof payload.data.code === 'string' ? payload.data.code : 'default';
-					let message = Object.hasOwn(analyticsErrors, code) ? analyticsErrors[code] : analyticsErrors.default;
-					const httpStatus = payload && isRecord(payload.data) ? Number(payload.data.http_status) : 0;
-					if (Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599) message += ' ' + __('PostHog HTTP status:', 'wp-hogkit') + ' ' + httpStatus + '.';
-					throw new Error(message);
-				}
-				setReport(payload.data);
+				if (!validDigest(result)) throw new Error(analyticsErrors.invalid_response);
+				setReport(result);
 			}).catch(reason => {
 				if (!controller.signal.aborted) setError(reason instanceof Error && isText(reason.message) ? reason.message : analyticsErrors.default);
 			}).finally(() => {
@@ -598,7 +606,7 @@
 		const metricCards = metrics ? metricDefinitions.map(([key, label]) => {
 			const comparison = isRecord(report.comparison[key]) ? report.comparison[key] : null;
 			const previous = comparison ? comparison.previous : null;
-			const percent = comparison && comparison.percent !== null && comparison.percent !== undefined && Number.isFinite(Number(comparison.percent)) ? Number(comparison.percent) : null;
+			const percent = comparison && comparison.percent !== null && comparison.percent !== undefined && typeof comparison.percent === 'number' && Number.isFinite(comparison.percent) ? comparison.percent : null;
 			const previousLabel = previous === null || previous === undefined
 				? __('Previous-period comparison unavailable', 'wp-hogkit')
 				: __('Previous period', 'wp-hogkit') + ': ' + formatMetricValue(key, previous) + (percent === null ? '' : ' (' + (percent > 0 ? '+' : '') + percent.toFixed(1) + '%)');

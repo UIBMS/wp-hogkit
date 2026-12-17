@@ -3,7 +3,7 @@ Contributors: uibms
 Tags: analytics, posthog, dashboard
 Requires at least: 6.9
 Requires PHP: 8.3
-Stable tag: 0.0.12
+Stable tag: 0.0.13
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,7 +11,7 @@ Independent modular WordPress integration for PostHog, with optional automatic W
 
 == Description ==
 
-WP HogKit provides a modular PostHog integration. Enable Web Analytics in Products, connect a PostHog project, and HogKit synchronizes the project's public tracking token and loads PostHog on public pages. It captures pageviews and PostHog autocapture events. The Analytics screen also provides an on-demand report of visitors, pageviews, sessions, average session duration and bounce rate, compared with the previous period, plus top pages, traffic sources and conversion goals. Disable Web Analytics to stop new collection.
+WP HogKit provides a modular PostHog integration. Enable Web Analytics in Products, connect a PostHog project, and HogKit synchronizes the project's public tracking token and loads PostHog on public pages. It captures pageviews and PostHog autocapture events. HogKit-managed SDK configuration disables session recording and surveys until their dedicated integrations are available. The Analytics screen also provides an on-demand report of visitors, pageviews, sessions, average session duration and bounce rate, compared with the previous period, plus top pages, traffic sources and conversion goals. Disable Web Analytics to stop new collection.
 
 == External services ==
 
@@ -26,6 +26,12 @@ Use HTTPS for WordPress administration and a dedicated PostHog personal or servi
 Install the plugin ZIP in a single-site WordPress installation with WordPress 6.9+ and PHP 8.3+. Activate and open HogKit. Multisite is not supported in this foundation. Deactivation retains local settings, encrypted connection, product intent, aggregate cache and appearance preference. Uninstall on a supported single site removes recognized HogKit records and capabilities. Historical analytics storage is not implemented.
 
 == Changelog ==
+ 
+= 0.0.13 =
+* Consolidate authenticated transport, module state, preferences and browser report handling.
+* Validate report values and malformed responses without displaying raw errors or false zeroes.
+* Reuse the verified Today report during endpoint setup; clarify storage and tracking status.
+* Keep session recording and surveys off in the HogKit-managed browser SDK until dedicated opt-in integrations are available.
 
 = 0.0.12 =
 * Rename Overview to Dashboard and display module-owned, configurable product widgets.
