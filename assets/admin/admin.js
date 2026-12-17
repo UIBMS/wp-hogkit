@@ -437,7 +437,8 @@
 		redirect: __('PostHog redirected the report request. Check the selected region and API endpoint.', 'wp-hogkit'),
 		request_failed: __('PostHog rejected the Web Analytics report request. Check the API key scope and project access.', 'wp-hogkit'),
 		remote_error: __('PostHog returned a server error while preparing the report.', 'wp-hogkit'),
-		invalid_response: __('PostHog or an intermediary returned an unexpected response. Check whether a server or security plugin is changing API responses, then try again.', 'wp-hogkit'),
+		invalid_response: __('PostHog returned an unreadable or unsupported response. Try again or review Diagnostics.', 'wp-hogkit'),
+		response_too_large: __('PostHog returned more data than HogKit allows for this request. The response was rejected to protect server resources.', 'wp-hogkit'),
 		wp_response: __('WordPress returned an unreadable report response. Check the site’s PHP or security logs.', 'wp-hogkit'),
 		not_connected: __('Connect a PostHog project in Settings before loading analytics.', 'wp-hogkit'),
 		connection_locked: __('The encrypted connection is unavailable. Review the vault key and reconnect.', 'wp-hogkit'),
@@ -576,6 +577,10 @@
 		const [verifying, setVerifying] = useState(false);
 		const [verifyError, setVerifyError] = useState('');
 		const advancedErrors = {
+			advanced_endpoint_lookup_invalid_response: __('HogKit could not read the saved PostHog Endpoint definition.', 'wp-hogkit'),
+			advanced_endpoint_create_invalid_response: __('HogKit could not read PostHog’s Endpoint creation response. Retry to look up the saved Endpoint.', 'wp-hogkit'),
+			advanced_endpoint_run_invalid_response: __('HogKit received an unreadable detailed report response from PostHog.', 'wp-hogkit'),
+			advanced_report_invalid_data: __('PostHog returned detailed analytics in an unsupported data format. Standard analytics is unaffected.', 'wp-hogkit'),
 			advanced_endpoint_lookup_rejected: __('PostHog rejected the detailed report Endpoint lookup. Check the project and Endpoint API access.', 'wp-hogkit'),
 			advanced_endpoint_create_rejected: __('PostHog rejected the detailed report Endpoint definition. Standard analytics is unaffected. Review the Endpoint setup.', 'wp-hogkit'),
 			advanced_endpoint_run_rejected: __('PostHog rejected the detailed report query execution. Standard analytics is unaffected.', 'wp-hogkit'),

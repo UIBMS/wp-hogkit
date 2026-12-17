@@ -85,7 +85,7 @@ final class AdvancedAnalyticsReport {
 		}
 		$report = self::normalize( $result->data, $timezone );
 		if ( null === $report ) {
-			return AnalyticsResponse::failure( 'invalid_response' );
+			return AnalyticsResponse::failure( 'advanced_report_invalid_data' );
 		}
 		$binding = $base + array( 'timezone' => $timezone );
 		update_option( Identifiers::ADVANCED_ANALYTICS_OPTION, $binding, false );
@@ -133,7 +133,7 @@ final class AdvancedAnalyticsReport {
 		}
 		$report = self::normalize( $response->data, $binding['timezone'] );
 		if ( null === $report ) {
-			return self::failure( 'invalid_response' );
+			return self::failure( 'advanced_report_invalid_data' );
 		}
 		$report['cached'] = false;
 		AnalyticsCache::put( $key, $report, $cache_limit );

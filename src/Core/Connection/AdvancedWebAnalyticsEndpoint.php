@@ -12,6 +12,8 @@ final class AdvancedWebAnalyticsEndpoint {
 	public const VERSION = 1;
 	public const FRESHNESS = 900;
 	public const MAX_ROWS = 700;
+	// Endpoint definitions contain the entire HogQL query plus version metadata.
+	public const MAX_DEFINITION_RESPONSE = 1048576;
 	public const MAX_RESPONSE = 1048576;
 	public const RANGES = array( 1, 7, 30, 90 );
 

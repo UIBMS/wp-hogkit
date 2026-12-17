@@ -176,10 +176,10 @@ final class Transport {
 		$query = AdvancedWebAnalyticsEndpoint::query( $host, $timezone );
 		$name  = AdvancedWebAnalyticsEndpoint::endpoint_name( $host, $timezone );
 		$url   = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/endpoints/';
-		$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . AdvancedWebAnalyticsEndpoint::VERSION );
+		$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . AdvancedWebAnalyticsEndpoint::VERSION, null, 200, 20, AdvancedWebAnalyticsEndpoint::MAX_DEFINITION_RESPONSE );
 		if ( ! $existing->ok ) {
 			if ( 'not_found' !== $existing->error ) {
-				return self::advanced_stage( $existing, 'advanced_endpoint_lookup_rejected' );
+				return self::advanced_stage( $existing, 'advanced_endpoint_lookup' );
 			}
 			$body = wp_json_encode( array(
 				'name'                    => $name,
@@ -192,14 +192,14 @@ final class Transport {
 			if ( ! is_string( $body ) ) {
 				return AnalyticsResponse::failure( 'invalid_request' );
 			}
-			$created = $this->analytics_request( $profile, $url, $body, 201 );
+			$created = $this->analytics_request( $profile, $url, $body, 201, 20, AdvancedWebAnalyticsEndpoint::MAX_DEFINITION_RESPONSE );
 			if ( ! $created->ok ) {
-				return self::advanced_stage( $created, 'advanced_endpoint_create_rejected' );
+				return self::advanced_stage( $created, 'advanced_endpoint_create' );
 			}
-			$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . AdvancedWebAnalyticsEndpoint::VERSION );
+			$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . AdvancedWebAnalyticsEndpoint::VERSION, null, 200, 20, AdvancedWebAnalyticsEndpoint::MAX_DEFINITION_RESPONSE );
 		}
 		if ( ! $existing->ok ) {
-			return self::advanced_stage( $existing, 'advanced_endpoint_lookup_rejected' );
+			return self::advanced_stage( $existing, 'advanced_endpoint_lookup' );
 		}
 		$definition = $existing->data['query'] ?? null;
 		if ( ! is_array( $definition ) || 'HogQLQuery' !== ( $definition['kind'] ?? null ) || $query !== ( $definition['query'] ?? null ) ) {
@@ -218,12 +218,21 @@ final class Transport {
 		}
 		$name = AdvancedWebAnalyticsEndpoint::endpoint_name( $host, $timezone );
 		$url  = Profile::HOSTS[ $profile->region ] . '/api/environments/' . $profile->project_id . '/endpoints/' . $name . '/run?version=' . AdvancedWebAnalyticsEndpoint::VERSION;
-		return self::advanced_stage( $this->analytics_request( $profile, $url, $body, 200, 30, AdvancedWebAnalyticsEndpoint::MAX_RESPONSE ), 'advanced_endpoint_run_rejected' );
+		return self::advanced_stage( $this->analytics_request( $profile, $url, $body, 200, 30, AdvancedWebAnalyticsEndpoint::MAX_RESPONSE ), 'advanced_endpoint_run' );
 	}
 
 	/** Distinguish invalid requests without disclosing remote response bodies. */
-	private static function advanced_stage( AnalyticsResponse $result, string $code ): AnalyticsResponse {
-		return ! $result->ok && 400 === $result->http_status ? AnalyticsResponse::failure( $code, 400 ) : $result;
+	private static function advanced_stage( AnalyticsResponse $result, string $stage ): AnalyticsResponse {
+		if ( $result->ok ) {
+			return $result;
+		}
+		if ( 400 === $result->http_status ) {
+			return AnalyticsResponse::failure( $stage . '_rejected', 400 );
+		}
+		if ( 'invalid_response' === $result->error ) {
+			return AnalyticsResponse::failure( $stage . '_invalid_response' );
+		}
+		return $result;
 	}
 
 	private function analytics_request( #[\SensitiveParameter] Profile $profile, string $url, ?string $body = null, int $expected_status = 200, int $timeout = 20, int $response_limit = self::MAX_RESPONSE ): AnalyticsResponse {
@@ -271,7 +280,10 @@ final class Transport {
 		}
 		$type = wp_remote_retrieve_header( $response, 'content-type' );
 		$json = wp_remote_retrieve_body( $response );
-		if ( ! is_string( $type ) || 'application/json' !== strtolower( trim( explode( ';', $type, 2 )[0] ) ) || strlen( $json ) >= $response_limit ) {
+		if ( strlen( $json ) >= $response_limit ) {
+			return AnalyticsResponse::failure( 'response_too_large' );
+		}
+		if ( ! is_string( $type ) || 'application/json' !== strtolower( trim( explode( ';', $type, 2 )[0] ) ) ) {
 			return AnalyticsResponse::failure( 'invalid_response' );
 		}
 		$data = json_decode( $json, true, 32 );
