@@ -234,8 +234,8 @@ test('native Heatmaps navigation uses the configured region and page, never a pr
  assert.ok(hrefs.includes('https://eu.posthog.com/project/123/toolbar'));
  assert.doesNotMatch(stringify(tree),/phc_|phx_/);
 });
-test('Heatmaps fails closed for invalid PostHog host or disabled product',()=>{
+test('Heatmaps fails closed for invalid PostHog host and allows disabled collection to be viewed',()=>{
  const options={enabled:true,available:true,analyticsEnabled:true,trackingReady:true,base:'https://bad.invalid/project/123',home:'https://test.invalid/',pages:[]};
  assert.match(stringify(mount('heatmaps',{heatmaps:options}).tree),/Connection required/);
- assert.match(stringify(mount('heatmaps',{heatmaps:{...options,enabled:false}}).tree),/Heatmaps disabled/);
+ assert.match(stringify(mount('heatmaps',{heatmaps:{...options,base:'https://eu.posthog.com/project/123',enabled:false,action:'/wp-admin/admin-ajax.php',nonce:'fixture'}}).tree),/Not enabled locally/);
 });

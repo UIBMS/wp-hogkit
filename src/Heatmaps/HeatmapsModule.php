@@ -1,6 +1,6 @@
 <?php
 /**
- * Native PostHog Heatmaps integration; no local capture or renderer.
+ * Native PostHog Heatmaps integration and admin workspace.
  *
  * @package WPHogKit
  */
@@ -25,7 +25,7 @@ final class HeatmapsModule implements ModuleInterface {
 		$enabled = isset( $intent['heatmaps'] );
 		$pages = array();
 		$home = home_url( '/' );
-		if ( $available && $enabled && null !== $base ) {
+		if ( $available && null !== $base ) {
 			$pages[] = array( 'label' => __( 'Homepage', 'wp-hogkit' ), 'url' => $home );
 			$posts = get_posts( array( 'post_type' => array( 'page', 'post' ), 'post_status' => 'publish', 'has_password' => false, 'numberposts' => 100, 'orderby' => 'title', 'order' => 'ASC' ) );
 			foreach ( $posts as $post ) {
@@ -42,7 +42,10 @@ final class HeatmapsModule implements ModuleInterface {
 			'trackingReady' => true === ( $connection['trackingReady'] ?? false ),
 			'base' => $base,
 			'home' => $home,
-			'pages' => $pages,
+			 'pages' => $pages,
+			'action' => admin_url( 'admin-ajax.php' ),
+			'nonce' => wp_create_nonce( HeatmapController::ACTION ),
+			'previewNonce' => wp_create_nonce( 'wphogkit_heatmap_preview' ),
 		);
 	}
 }

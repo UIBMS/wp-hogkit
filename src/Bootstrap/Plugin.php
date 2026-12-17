@@ -26,9 +26,17 @@ final class Plugin {
 			return;
 		}
 		if ( ! is_admin() ) {
+			// A manager-only passive preview must not inject HogKit tracking or the admin bar.
+			$preview = isset( $_GET['wphogkit_heatmap_preview'] ) && is_string( $_GET['wphogkit_heatmap_preview'] ) ? sanitize_text_field( wp_unslash( $_GET['wphogkit_heatmap_preview'] ) ) : '';
+			if ( '' !== $preview && \WPHogKit\Core\Security\PermissionPolicy::can_manage_settings() && wp_verify_nonce( $preview, 'wphogkit_heatmap_preview' ) ) {
+				add_filter( 'show_admin_bar', '__return_false' );
+				add_action( 'send_headers', static function (): void { nocache_headers(); } );
+				return;
+			}
 			( new FrontendTracking() )->register();
 			return;
 		}
+		( new \WPHogKit\Heatmaps\HeatmapController() )->register();
 		( new AnalyticsController() )->register();
 		( new DashboardPreferencesController() )->register();
 		if ( wp_doing_ajax() || self::$booted ) {

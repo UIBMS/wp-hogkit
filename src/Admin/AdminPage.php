@@ -62,7 +62,16 @@ final class AdminPage {
 			return;
 		}
 		wp_enqueue_style( 'wphogkit-admin', plugins_url( 'assets/admin/admin.css', WPHOGKIT_FILE ), array(), WPHOGKIT_VERSION );
-		wp_enqueue_script( 'wphogkit-admin', plugins_url( 'assets/admin/admin.js', WPHOGKIT_FILE ), array( 'wp-element', 'wp-i18n' ), WPHOGKIT_VERSION, true );
+		$deps = array( 'wp-element', 'wp-i18n' );
+		// Local official dependency; only loaded in the Heatmaps workspace.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation.
+		$view = isset( $_GET['view'] ) && is_string( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : '';
+		if ( ( '' === $view || 'heatmaps' === $view ) && PermissionPolicy::can_manage_settings() ) {
+			wp_enqueue_script( 'wphogkit-heatmap-js', plugins_url( 'assets/admin/heatmap.js', WPHOGKIT_FILE ), array(), '2.0.5', true );
+			wp_enqueue_script( 'wphogkit-heatmap-renderer', plugins_url( 'assets/admin/heatmap-renderer.js', WPHOGKIT_FILE ), array( 'wphogkit-heatmap-js', 'wp-element', 'wp-i18n' ), WPHOGKIT_VERSION, true );
+			$deps[] = 'wphogkit-heatmap-renderer';
+		}
+		wp_enqueue_script( 'wphogkit-admin', plugins_url( 'assets/admin/admin.js', WPHOGKIT_FILE ), $deps, WPHOGKIT_VERSION, true );
 		wp_set_script_translations( 'wphogkit-admin', 'wp-hogkit', plugin_dir_path( WPHOGKIT_FILE ) . 'languages' );
 	}
 

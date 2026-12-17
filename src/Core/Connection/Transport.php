@@ -235,6 +235,35 @@ final class Transport {
 		return $result;
 	}
 
+	/** Read official aggregate heatmap coordinates; never return session/person records. */
+	public function heatmap( #[\SensitiveParameter] Profile $profile, array $filters ): AnalyticsResponse {
+		$url = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/heatmaps/?' . http_build_query( $filters, '', '&', PHP_QUERY_RFC3986 );
+		$response = $this->analytics_request( $profile, $url, null, 200, 30, 4000000 );
+		if ( ! $response->ok ) {
+			return $response;
+		}
+		$rows = $response->data['results'] ?? null;
+		if ( ! is_array( $rows ) || ! array_is_list( $rows ) || count( $rows ) > 10000 ) {
+			return AnalyticsResponse::failure( 'invalid_response' );
+		}
+		$points = array();
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) ) {
+				return AnalyticsResponse::failure( 'invalid_response' );
+			}
+			$scroll = 'scrolldepth' === $filters['type'];
+			$x = $scroll ? 0 : ( $row['pointer_relative_x'] ?? null );
+			$y = $scroll ? ( $row['scroll_depth_bucket'] ?? null ) : ( $row['pointer_y'] ?? null );
+			$count = $scroll ? ( $row['cumulative_count'] ?? null ) : ( $row['count'] ?? null );
+			$fixed = $scroll ? false : ( $row['pointer_target_fixed'] ?? false );
+			if ( ! is_numeric( $x ) || ! is_numeric( $y ) || ! is_numeric( $count ) || ! is_finite( (float) $x ) || ! is_finite( (float) $y ) || ! is_finite( (float) $count ) || $x < 0 || $x > 1 || $y < 0 || $y > 1000000 || $count < 0 || $count > 9007199254740991 || ! in_array( $fixed, array( true, false, 0, 1 ), true ) ) {
+				return AnalyticsResponse::failure( 'invalid_response' );
+			}
+			$points[] = array( 'xPercentage' => (float) $x, 'y' => (float) $y, 'count' => (float) $count, 'targetFixed' => (bool) $fixed );
+		}
+		return AnalyticsResponse::success( array( 'points' => $points, 'truncated' => true === ( $response->data['has_more'] ?? false ) || count( $points ) === 10000 ) );
+	}
+
 	private function analytics_request( #[\SensitiveParameter] Profile $profile, string $url, ?string $body = null, int $expected_status = 200, int $timeout = 20, int $response_limit = self::MAX_RESPONSE ): AnalyticsResponse {
 		try {
 			$args = array(

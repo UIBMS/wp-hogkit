@@ -114,6 +114,16 @@ final class Connection {
 		);
 	}
 
+	/** Retrieve aggregate heatmap points without exposing the private credential. */
+	public function heatmap( array $filters ): AnalyticsResponse {
+		try {
+			$profile = Vault::open( get_option( Identifiers::CONNECTION_OPTION, null ) )['profile'];
+		} catch ( \Throwable $error ) {
+			return AnalyticsResponse::failure( 'not_connected' );
+		}
+		return $this->transport->heatmap( $profile, $filters );
+	}
+
 	/** Read the supported Web Analytics digest without returning credentials to callers. */
 	public function web_analytics_digest( int $days ): AnalyticsResponse {
 		$record = get_option( Identifiers::CONNECTION_OPTION, null );
