@@ -29,6 +29,36 @@ final class Preferences {
 		return self::save_values( $user_id, array( 'appearance' => $appearance ) );
 	}
 
+	/** Personal report defaults, independent of collection settings. */
+	public const HEATMAP_DEFAULTS = array(
+		'aggregation' => 'total_count',
+		'accuracy' => 90,
+		'palette' => 'default',
+		'fixedMode' => 'fixed',
+		'excludeTest' => false,
+	);
+
+	/** @param array<string,mixed> $values */
+	public static function valid_heatmaps( array $values ): bool {
+		return in_array( $values['aggregation'] ?? null, array( 'total_count', 'unique_visitors' ), true )
+			&& is_int( $values['accuracy'] ?? null ) && $values['accuracy'] >= 10 && $values['accuracy'] <= 100 && 0 === $values['accuracy'] % 5
+			&& in_array( $values['palette'] ?? null, array( 'default', 'red', 'green', 'blue' ), true )
+			&& in_array( $values['fixedMode'] ?? null, array( 'fixed', 'relative', 'hidden' ), true )
+			&& is_bool( $values['excludeTest'] ?? null );
+	}
+
+	/** @return array<string,mixed> */
+	public static function heatmaps( int $user_id ): array {
+		$prefs = get_user_meta( $user_id, self::meta_key(), true );
+		$values = is_array( $prefs ) ? ( $prefs['heatmaps'] ?? null ) : null;
+		return is_array( $values ) && self::valid_heatmaps( $values ) ? array_intersect_key( $values, self::HEATMAP_DEFAULTS ) : self::HEATMAP_DEFAULTS;
+	}
+
+	/** @param array<string,mixed> $values */
+	public static function save_heatmaps( int $user_id, array $values ): bool {
+		return self::valid_heatmaps( $values ) && self::save_values( $user_id, array( 'heatmaps' => array_intersect_key( $values, self::HEATMAP_DEFAULTS ) ) );
+	}
+
 	/** @return array{landing:string,last:string,hidden:list<string>} */
 	public static function dashboard( int $user_id ): array {
 		$prefs = get_user_meta( $user_id, self::meta_key(), true );

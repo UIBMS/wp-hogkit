@@ -15,7 +15,7 @@ function hogkit_assert( $condition, $message ) {
 }
 
 hogkit_assert( is_plugin_active( 'wp-hogkit/wp-hogkit.php' ), 'Plugin not active.' );
-hogkit_assert( '0.0.21' === WPHOGKIT_VERSION && get_plugin_data( WPHOGKIT_FILE )['Version'] === WPHOGKIT_VERSION, 'Wrong version.' );
+hogkit_assert( '0.0.22' === WPHOGKIT_VERSION && get_plugin_data( WPHOGKIT_FILE )['Version'] === WPHOGKIT_VERSION, 'Wrong version.' );
 hogkit_assert( ! wp_script_is( 'wphogkit-posthog-sdk', 'enqueued' ), 'Tracking SDK enqueued before explicit enablement.' );
 wphogkit_load_core();
 hogkit_assert( \WPHogKit\Core\Storage\Settings::is_ready(), 'Settings missing/malformed.' );

@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 require_once dirname( __DIR__ ) . '/src/Bootstrap/Autoloader.php';
 \WPHogKit\Bootstrap\Autoloader::register();
-define( 'WPHOGKIT_VERSION', '0.0.21' );
+define( 'WPHOGKIT_VERSION', '0.0.22' );
 define( 'WPHOGKIT_FILE', dirname( __DIR__ ) . '/wp-hogkit.php' );
 
 use WPHogKit\Admin\DashboardConfig;
@@ -166,7 +166,7 @@ check( in_array( 'analytics', Navigation::views(), true ), 'Manager receives ana
 check( 3000000 === $config['storage']['cache_bytes'] && isset( $config['links']['settings'] ), 'Authorized settings shows saved limit' );
 $overview = DashboardConfig::build( $settings, 'overview' );
 check( ! isset( $overview['storage'] ), 'Even manager receives storage only on settings screen' );
-check( 'https://test.invalid/wp-content/plugins/wp-hogkit/assets/admin/world-countries.json?ver=0.0.21' === $overview['analytics']['worldMapUrl'], 'Versioned local world map URL' );
+check( 'https://test.invalid/wp-content/plugins/wp-hogkit/assets/admin/world-countries.json?ver=0.0.22' === $overview['analytics']['worldMapUrl'], 'Versioned local world map URL' );
 check( ! Preferences::save_appearance( 12, 'invalid' ) && Preferences::save_appearance( 12, 'light' ) && 'light' === Preferences::appearance( 12 ), 'Preference validation and persistence' );
 check( Preferences::remember( 12, 'analytics' ) && Preferences::save_dashboard( 12, 'overview', array( 'web-analytics:traffic' ) ), 'Dashboard preferences saved' );
 check( 'light' === Preferences::appearance( 12 ) && 'analytics' === Preferences::dashboard( 12 )['last'], 'Independent preference fields retained' );

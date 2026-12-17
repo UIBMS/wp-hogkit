@@ -105,6 +105,14 @@
 		const pages = home && Array.isArray(value.pages) ? value.pages.slice(0, 101).filter(page => isRecord(page) && isText(page.label) && heatmapPageUrl(page.url, home)).map(page => ({ label: page.label, url: heatmapPageUrl(page.url, home) })) : [];
 		return { enabled: value.enabled, available: value.available, analyticsEnabled: value.analyticsEnabled, trackingReady: value.trackingReady, base, home, pages, action: localUrl(value.action), nonce: isText(value.nonce) ? value.nonce : null, previewNonce: isText(value.previewNonce) ? value.previewNonce : null };
 	}
+	function normalizeHeatmapPreferences(value) {
+		const defaults = { aggregation: 'total_count', accuracy: 90, palette: 'default', fixedMode: 'fixed', excludeTest: false };
+		if (!isRecord(value) || !['total_count', 'unique_visitors'].includes(value.aggregation) ||
+			!Number.isInteger(value.accuracy) || value.accuracy < 10 || value.accuracy > 100 || value.accuracy % 5 !== 0 ||
+			!['default', 'red', 'green', 'blue'].includes(value.palette) || !['fixed', 'relative', 'hidden'].includes(value.fixedMode) ||
+			typeof value.excludeTest !== 'boolean') return defaults;
+		return { aggregation: value.aggregation, accuracy: value.accuracy, palette: value.palette, fixedMode: value.fixedMode, excludeTest: value.excludeTest };
+	}
 	function normalizeConfig(raw) {
 		if (!isRecord(raw) || raw.contract !== 1 || !isText(raw.version) || !isRecord(raw.links) || typeof raw.moduleSettingsAvailable !== 'boolean') return null;
 		const links = Object.create(null);
@@ -173,11 +181,13 @@
 			Object.hasOwn(activeWorkspaces, widget.view) && typeof widget.visible === 'boolean' &&
 			typeof widget.field === 'string' && /^widget_[a-f0-9]{64}$/.test(widget.field)) : [];
 		const normalizeAction = value => isRecord(value) && isText(value.nonce) && localUrl(value.url) ? { url: localUrl(value.url), nonce: value.nonce } : null;
+		const heatmapPreferences = normalizeHeatmapPreferences(raw.heatmapPreferences);
+		const heatmapPreferenceAction = current === 'settings' ? normalizeAction(raw.heatmapPreferenceAction) : null;
 		const dashboardAction = current === 'settings' ? normalizeAction(raw.dashboardPreferences) : null;
 		const landing = raw.dashboardPreferences?.landing;
 		const dashboardLanding = ['auto', 'overview', ...Object.keys(activeWorkspaces)].includes(landing) ? landing : 'auto';
 		const rememberAction = Object.hasOwn(activeWorkspaces, current) ? normalizeAction(raw.rememberAction) : null;
-		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage, connection: normalizeConnection(raw, current), connectionAction, connectionNotice, tracking, trackingPreferences, trackingAction, moduleAction, analytics, heatmaps, activeWorkspaces, widgets, dashboardAction, dashboardLanding, rememberAction, moduleSettingsAvailable: raw.moduleSettingsAvailable };
+		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage, connection: normalizeConnection(raw, current), connectionAction, connectionNotice, tracking, trackingPreferences, trackingAction, moduleAction, analytics, heatmaps, heatmapPreferences, heatmapPreferenceAction, activeWorkspaces, widgets, dashboardAction, dashboardLanding, rememberAction, moduleSettingsAvailable: raw.moduleSettingsAvailable };
 	}
 	let config;
 	try {
@@ -218,6 +228,7 @@
 	function catalog() {
 		return h('div', null,
 			pageTitle(views.products, __('Browse PostHog integrations and their local availability.', 'wp-hogkit')),
+			enabledCount !== null ? h('p', { className: 'hk-muted' }, __('Products enabled', 'wp-hogkit') + ': ' + enabledCount) : null,
 			!config.moduleSettingsAvailable ? h('p', { className: 'hk-feedback', role: 'alert' }, __('Product settings could not be read. No activation controls are available.', 'wp-hogkit')) : null,
 			groups.length === 0 ? h('p', null, __('Product catalog unavailable.', 'wp-hogkit')) : h('div', { className: 'hk-catalog' }, groups.map(group => h('section', { className: 'hk-product-group', key: group.id },
 				h('h2', null, group.label),
@@ -405,16 +416,59 @@
 			h('a', { className: 'hk-button', href: config.links.products }, __('Open Product Center', 'wp-hogkit'))
 		));
 	}
-	function settings() {
+	function AppearanceForm({ appearance, setAppearance, saved }) {
+		if (!config.appearanceAction) return null;
+		return h('form', { className: 'hk-appearance', method: 'post', action: config.appearanceAction.url },
+			h('input', { type: 'hidden', name: 'action', value: 'wphogkit_save_appearance' }),
+			h('input', { type: 'hidden', name: '_wpnonce', value: config.appearanceAction.nonce }),
+			h('input', { type: 'hidden', name: 'return_view', value: current }),
+			h('label', { htmlFor: 'hk-appearance' }, __('Appearance', 'wp-hogkit')),
+			h('select', { id: 'hk-appearance', name: 'appearance', value: appearance, onChange: event => setAppearance(event.target.value) },
+				h('option', { value: 'auto' }, __('Automatic', 'wp-hogkit')),
+				h('option', { value: 'light' }, __('Light', 'wp-hogkit')),
+				h('option', { value: 'dark' }, __('Dark', 'wp-hogkit'))),
+			h('button', { type: 'submit', className: 'hk-button', disabled: appearance === saved }, __('Save', 'wp-hogkit')));
+	}
+	function HeatmapSettings() {
+		const prefs = config.heatmapPreferences;
+		const action = config.heatmapPreferenceAction;
+		const connection = config.connection;
+		const collect = config.moduleSettingsAvailable && groups.some(group => group.products.some(product => product.id === 'heatmaps' && product.intent === 'enabled')) && config.tracking.enabled && config.tracking.ready;
+		const base = connection?.state === 'saved' ? 'https://' + connection.region + '.posthog.com/project/' + connection.projectId : null;
+		const select = (name, label, value, options) => h('label', { className: 'hk-heatmap-filter' }, h('span', null, label), h('select', { name, defaultValue: value }, options.map(([key, text]) => h('option', { key, value: key }, text))));
+		const external = (label, path) => h('a', { href: base + path, target: '_blank', rel: 'noopener noreferrer' }, label);
+		return h('section', { className: 'hk-panel hk-stack', id: 'hk-heatmap-settings' },
+			h('h2', null, __('Heatmaps', 'wp-hogkit')),
+			status(__('Local collection', 'wp-hogkit'), collect ? __('Enabled', 'wp-hogkit') : __('Not enabled locally', 'wp-hogkit')),
+			h('p', { className: 'hk-muted' }, __('Viewing existing data does not enable tracking. Capture requires eligible visits, project capture URLs and the PostHog plan.', 'wp-hogkit'), ' ', h('a', { href: config.links.products }, __('Manage collection in Product Center', 'wp-hogkit'))),
+			action ? h('form', { method: 'post', action: action.url, className: 'hk-stack' },
+				h('input', { type: 'hidden', name: 'action', value: 'wphogkit_heatmap_preferences' }),
+				h('input', { type: 'hidden', name: '_wpnonce', value: action.nonce }),
+				h('h3', null, __('My heatmap defaults', 'wp-hogkit')),
+				h('div', { className: 'hk-heatmap-filters' },
+					select('aggregation', __('Aggregation', 'wp-hogkit'), prefs.aggregation, [['total_count', __('Total events', 'wp-hogkit')], ['unique_visitors', __('Unique visitors', 'wp-hogkit')]]),
+					select('accuracy', __('Viewport accuracy', 'wp-hogkit'), String(prefs.accuracy), Array.from({ length: 19 }, (_, i) => [String(10 + i * 5), (10 + i * 5) + '%'])),
+					select('palette', __('Palette', 'wp-hogkit'), prefs.palette, [['default', __('Multicolor', 'wp-hogkit')], ['red', __('Red', 'wp-hogkit')], ['green', __('Green', 'wp-hogkit')], ['blue', __('Blue', 'wp-hogkit')]]),
+					select('fixed_mode', __('Fixed elements', 'wp-hogkit'), prefs.fixedMode, [['fixed', __('Fixed', 'wp-hogkit')], ['relative', __('Relative', 'wp-hogkit')], ['hidden', __('Hidden', 'wp-hogkit')]]),
+					select('exclude_test', __('Exclude test accounts', 'wp-hogkit'), prefs.excludeTest ? '1' : '0', [['0', __('No', 'wp-hogkit')], ['1', __('Yes', 'wp-hogkit')]])),
+				h('button', { type: 'submit', className: 'hk-button hk-primary' }, __('Save heatmap preferences', 'wp-hogkit'))) : null,
+			base ? h('details', { className: 'hk-heatmap-tools' },
+				h('summary', null, __('PostHog tools (opens external site)', 'wp-hogkit')),
+				h('ul', null, h('li', null, external(__('Capture URLs', 'wp-hogkit'), '/settings/environment-heatmaps')), h('li', null, external(__('Saved heatmaps', 'wp-hogkit'), '/heatmaps')), h('li', null, external(__('Native heatmap editor', 'wp-hogkit'), '/heatmaps/new')), h('li', null, external(__('Toolbar', 'wp-hogkit'), '/toolbar'))),
+				h('p', { className: 'hk-muted' }, __('Historical screenshots, element-anchored clickmaps and replay backgrounds require PostHog.', 'wp-hogkit'))) : null);
+	}
+	function settings(appearanceProps) {
 		const storage = config.storage;
 		if (!storage) {
-			return h('div', null, pageTitle(views.settings, __('Foundation configuration', 'wp-hogkit')), h('p', { role: 'status' }, __('Storage configuration unavailable. No settings have been changed.', 'wp-hogkit')));
+			return h('div', null, pageTitle(views.settings, __('Foundation configuration', 'wp-hogkit')), h('p', { role: 'status' }, __('Storage configuration unavailable. No settings have been changed.', 'wp-hogkit')), config.appearanceAction ? section(__('Appearance', 'wp-hogkit'), h(AppearanceForm, appearanceProps)) : null);
 		}
 		const mb = (value) => (Number(value) / 1000000).toLocaleString();
 		return h('div', null,
 			pageTitle(views.settings, __('Configuration and preferences', 'wp-hogkit')),
 			h('div', { className: 'hk-overview-grid' },
 				setupPanel(),
+				config.appearanceAction ? section(__('Appearance', 'wp-hogkit'), h(AppearanceForm, appearanceProps)) : null,
+				h(HeatmapSettings),
 				config.dashboardAction ? section(__('Dashboard preferences', 'wp-hogkit'), dashboardPreferencesForm()) : null,
 				section(__('Connection', 'wp-hogkit'), connectionPanel()),
 				section(__('Privacy and collection', 'wp-hogkit'), h('div', null,
@@ -1055,14 +1109,11 @@
 	function HeatmapsPage() {
 		const heatmaps = config.heatmaps;
 		const [page, setPage] = useState(heatmaps?.home || '');
+		const [custom, setCustom] = useState(!heatmaps?.pages.some(item => item.url === heatmaps?.home));
 		const [type, setType] = useState('click');
 		const [width, setWidth] = useState('1024');
 		const [days, setDays] = useState('7');
-		const [accuracy, setAccuracy] = useState('90');
-		const [aggregation, setAggregation] = useState('total_count');
-		const [palette, setPalette] = useState('default');
-		const [fixedMode, setFixedMode] = useState('fixed');
-		const [excludeTest, setExcludeTest] = useState(false);
+		const { accuracy, aggregation, palette, fixedMode, excludeTest } = config.heatmapPreferences;
 		const [result, setResult] = useState(null);
 		const [busy, setBusy] = useState(false);
 		const [error, setError] = useState('');
@@ -1071,8 +1122,7 @@
 		const title = pageTitle(views.heatmaps, __('See how visitors interact with your website.', 'wp-hogkit'));
 		if (!heatmaps?.available) return h('div', null, title, h('p', { role: 'status' }, __('Product settings unavailable.', 'wp-hogkit')));
 		if (!heatmaps.base) return h('div', null, title, section(__('Connection required', 'wp-hogkit'), h('a', { className: 'hk-button', href: config.links.settings }, __('Connect PostHog', 'wp-hogkit'))));
-		const external = (label, href) => h('a', { className: 'hk-button', href, target: '_blank', rel: 'noopener noreferrer' }, label);
-		const select = (label, value, setter, options) => h('label', { className: 'hk-heatmap-filter' }, h('span', null, label), h('select', { value, disabled: busy, onChange: ev => { setter(ev.target.value); setResult(null); } }, options.map(([key, name]) => h('option', { key, value: key }, name))));
+		const select = (label, value, setter, options) => h('label', { className: 'hk-heatmap-filter' }, h('span', null, label), h('select', { value, disabled: busy, onChange: ev => { setter(ev.target.value); setResult(null); setPreview(null); setError(''); } }, options.map(([key, name]) => h('option', { key, value: key }, name))));
 		const collect = heatmaps.enabled && heatmaps.analyticsEnabled && heatmaps.trackingReady;
 		const renderer = window.WPHogKitHeatmap;
 		async function load() {
@@ -1082,7 +1132,7 @@
 			if (heatmaps.previewNonce) frameUrl.searchParams.set('wphogkit_heatmap_preview', heatmaps.previewNonce);
 			setPreview({ url: frameUrl.href, width: Number(width), type });
 			try {
-				const body = new URLSearchParams({ action: 'wphogkit_heatmap', _ajax_nonce: heatmaps.nonce, url, type, width, days, accuracy, aggregation, exclude_test: excludeTest ? '1' : '0' });
+				const body = new URLSearchParams({ action: 'wphogkit_heatmap', _ajax_nonce: heatmaps.nonce, url, type, width, days, accuracy: String(accuracy), aggregation, exclude_test: excludeTest ? '1' : '0' });
 				const response = await window.fetch(heatmaps.action, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString() });
 				const json = await response.json();
 				if (!response.ok || json.success !== true) {
@@ -1097,35 +1147,29 @@
 			finally { setBusy(false); }
 		}
 		return h('div', { className: 'hk-stack' }, title,
-			h('section', { className: 'hk-panel hk-stack' },
-				h('div', { className: 'hk-heatmap-actions' }, h('strong', null, __('Collection', 'wp-hogkit')), h('span', { className: 'hk-status' }, collect ? __('Enabled', 'wp-hogkit') : __('Not enabled locally', 'wp-hogkit')),
-					h('a', { className: 'hk-button', href: config.links.products }, __('Manage collection', 'wp-hogkit')), external(__('PostHog capture URLs', 'wp-hogkit'), heatmaps.base + '/settings/environment-heatmaps')),
-				h('p', { className: 'hk-muted' }, __('Viewing existing data does not enable visitor tracking. Capture requires eligible visits, project capture URLs and the PostHog plan.', 'wp-hogkit'))),
 			section(__('Page heatmap', 'wp-hogkit'), h('div', { className: 'hk-stack' },
-				h('label', { htmlFor: 'hk-heatmap-page' }, __('Published page or post', 'wp-hogkit')),
-				h('select', { id: 'hk-heatmap-page', disabled: busy, value: heatmaps.pages.some(item => item.url === page) ? page : '', onChange: event => { setPage(event.target.value); setResult(null); setPreview(null); } }, h('option', { value: '' }, __('Enter a public site URL', 'wp-hogkit')), heatmaps.pages.map((item, index) => h('option', { key: index, value: item.url }, item.label))),
-				h('input', { 'aria-label': __('Page URL', 'wp-hogkit'), className: 'hk-heatmap-url', type: 'text', value: page, disabled: busy, onChange: event => { setPage(event.target.value); setResult(null); setPreview(null); } }),
+				h('label', { htmlFor: 'hk-heatmap-page', className: 'hk-heatmap-filter' }, __('Published page or post', 'wp-hogkit'),
+					h('select', { id: 'hk-heatmap-page', disabled: busy, value: custom ? '' : page, onChange: event => { setCustom(event.target.value === ''); setPage(event.target.value); setResult(null); setPreview(null); setError(''); } }, heatmaps.pages.map((item, index) => h('option', { key: index, value: item.url }, item.label)), h('option', { value: '' }, __('Custom URL', 'wp-hogkit')))),
+				custom ? h('input', { 'aria-label': __('Page URL', 'wp-hogkit'), className: 'hk-heatmap-url', type: 'url', value: page, disabled: busy, placeholder: heatmaps.home, onChange: event => { setPage(event.target.value); setResult(null); setPreview(null); setError(''); } }) : null,
 				h('div', { className: 'hk-heatmap-filters' },
 					select(__('Map type', 'wp-hogkit'), type, setType, [['click', __('Clicks','wp-hogkit')], ['rageclick', __('Rage clicks','wp-hogkit')], ['deadclick', __('Dead clicks','wp-hogkit')], ['mousemove', __('Mouse movement','wp-hogkit')], ['scrolldepth', __('Scroll depth','wp-hogkit')]]),
 					select(__('Viewport', 'wp-hogkit'), width, setWidth, [['390','Mobile · 390px'], ['768','Tablet · 768px'], ['1024','Desktop · 1024px'], ['1440','Desktop · 1440px']]),
-					select(__('Date range', 'wp-hogkit'), days, setDays, ['1','7','14','30','90'].map(v => [v, v + ' ' + __('days','wp-hogkit')])),
-					select(__('Aggregation', 'wp-hogkit'), aggregation, setAggregation, [['total_count',__('Total events','wp-hogkit')],['unique_visitors',__('Unique visitors','wp-hogkit')]]),
-					h('label', { className: 'hk-heatmap-filter' }, __('Viewport accuracy', 'wp-hogkit') + ' · ' + accuracy + '%', h('input', { type:'range', min:10, max:100, step:5, value:accuracy, disabled:busy, onChange:ev=>{setAccuracy(ev.target.value);setResult(null);} })),
-					h('label', { className: 'hk-heatmap-filter' }, __('Palette','wp-hogkit'), h('select', {value:palette,onChange:ev=>setPalette(ev.target.value)}, [['default','Multicolor'],['red','Red'],['green','Green'],['blue','Blue']].map(([key,label])=>h('option',{key,value:key},__(label,'wp-hogkit'))))),
-					h('label', { className: 'hk-heatmap-filter' }, __('Fixed elements','wp-hogkit'), h('select', {value:fixedMode,onChange:ev=>setFixedMode(ev.target.value)}, [['fixed','Fixed'],['relative','Relative'],['hidden','Hidden']].map(([key,label])=>h('option',{key,value:key},__(label,'wp-hogkit'))))),
-					h('label', { className: 'hk-heatmap-filter' }, h('input',{type:'checkbox',checked:excludeTest,disabled:busy,onChange:ev=>{setExcludeTest(ev.target.checked);setResult(null);}}), __('Exclude test accounts','wp-hogkit'))),
-				h('div', { className: 'hk-heatmap-actions' }, h('button', { type:'button', className:'hk-button hk-primary', disabled:busy || !url || !heatmaps.action, onClick:load }, busy ? __('Loading…','wp-hogkit') : __('Load heatmap','wp-hogkit')),
-					url ? external(__('Open in PostHog','wp-hogkit'), heatmaps.base + '/heatmaps/new?pageURL=' + encodeURIComponent(url)) : null, external(__('Saved heatmaps','wp-hogkit'),heatmaps.base+'/heatmaps'), external(__('Toolbar','wp-hogkit'),heatmaps.base+'/toolbar')),
+					select(__('Date range', 'wp-hogkit'), days, setDays, ['1','7','14','30','90'].map(v => [v, v + ' ' + __('days','wp-hogkit')]))),
+				h('div', { className: 'hk-heatmap-actions' }, h('button', { type:'button', className:'hk-button hk-primary', disabled:busy || !url || !heatmaps.action || !heatmaps.nonce, onClick:load }, busy ? __('Loading…','wp-hogkit') : __('Load heatmap','wp-hogkit')),
+					h('a', { href: config.links.settings + '#hk-heatmap-settings' }, __('Heatmap settings', 'wp-hogkit'))),
+				!collect ? h('p', { role: 'status', className: 'hk-muted' }, __('Collection is not enabled locally. You can still view existing data.', 'wp-hogkit')) : null,
 				!url ? h('p', { role:'status' }, __('Enter a public URL on this site without private query parameters or fragments.','wp-hogkit')) : null,
 				error ? h('p',{role:'alert',className:'hk-feedback'},error) : null,
 				result && !result.points.length ? h('p',{role:'status'},__('No heatmap points for these filters. Verify capture URLs and allow time for data collection.','wp-hogkit')) : null,
 				preview && renderer ? h(renderer.HeatmapPreview, { key:preview.url + preview.width, url:preview.url, width:preview.width, palette,type:preview.type,fixedMode, points:result?.points || [], loaded:!!result,truncated:!!result?.truncated }) : null,
 				preview && !renderer ? h('p',{role:'alert'},__('Official renderer assets unavailable. Reload the page.','wp-hogkit')) : null,
-				h('p',{className:'hk-muted'},__('The overlay uses PostHog’s official heatmap rendering algorithm on a passive current-page preview. Scripts are disabled in the preview; dynamic layout, historical screenshots, element-anchored clickmaps and replay backgrounds are available in PostHog.','wp-hogkit')))));
+				preview ? h('p',{className:'hk-muted'},__('The official PostHog overlay uses a passive current-page preview. Historical views and replay tools are available from Heatmap settings.','wp-hogkit')) : null)));
 	}
 	function App() {
 		const saved = themeValues.includes(config.appearance) ? config.appearance : 'auto';
 		const [appearance, setAppearance] = useState(saved);
+		const [menuOpen, setMenuOpen] = useState(false);
+		const appearanceProps = { appearance, setAppearance, saved };
 		const render = { overview, analytics: AnalyticsPage, heatmaps: HeatmapsPage, products: catalog, settings, diagnostics };
 		useEffect(() => {
 			if (!config.rememberAction) return;
@@ -1136,27 +1180,15 @@
 			h('header', { className: 'hk-header' },
 				h('div', { className: 'hk-header-main' },
 					h('div', { className: 'hk-brand' }, h('span', { className: 'hk-mark', 'aria-hidden': true }, 'HK'), h('strong', null, 'WP HogKit'), h('span', { className: 'hk-version' }, config.version)),
-					h('div', { className: 'hk-header-controls' },
-						h('span', { className: 'hk-status' }, enabledCount === 0 ? __('No enabled products', 'wp-hogkit') : enabledCount === null ? __('Product status unavailable', 'wp-hogkit') : __('Products enabled', 'wp-hogkit') + ': ' + enabledCount),
-						config.appearanceAction ? h('form', { className: 'hk-appearance', method: 'post', action: config.appearanceAction.url },
-							h('input', { type: 'hidden', name: 'action', value: 'wphogkit_save_appearance' }),
-							h('input', { type: 'hidden', name: '_wpnonce', value: config.appearanceAction.nonce }),
-							h('input', { type: 'hidden', name: 'return_view', value: current }),
-							h('label', { htmlFor: 'hk-appearance' }, __('Appearance', 'wp-hogkit')),
-							h('select', { id: 'hk-appearance', name: 'appearance', value: appearance, onChange: (event) => setAppearance(event.target.value) },
-								h('option', { value: 'auto' }, __('Automatic', 'wp-hogkit')),
-								h('option', { value: 'light' }, __('Light', 'wp-hogkit')),
-								h('option', { value: 'dark' }, __('Dark', 'wp-hogkit'))
-							),
-							h('button', { type: 'submit', className: 'hk-button', disabled: appearance === saved }, __('Save', 'wp-hogkit'))
-						) : null
-					)
+					!config.links.settings && config.appearanceAction ? h(AppearanceForm, appearanceProps) : null
 				),
-				h('nav', { className: 'hk-nav', 'aria-label': __('HogKit navigation', 'wp-hogkit') },
+				h('button', { id: 'hk-nav-toggle', type: 'button', className: 'hk-nav-toggle', 'aria-expanded': menuOpen, 'aria-controls': 'hk-primary-nav', 'aria-label': __('HogKit navigation', 'wp-hogkit') + ': ' + views[current], onClick: () => setMenuOpen(!menuOpen) },
+					h('span', { 'aria-hidden': true, className: 'hk-nav-icon' }, '☰'), h('span', null, views[current]), h('span', { 'aria-hidden': true, className: 'hk-nav-chevron' }, menuOpen ? '▴' : '▾')),
+				h('nav', { id: 'hk-primary-nav', className: 'hk-nav' + (menuOpen ? ' is-open' : ''), 'aria-label': __('HogKit navigation', 'wp-hogkit'), onKeyDown: event => { if (event.key === 'Escape' && menuOpen) { setMenuOpen(false); document.getElementById('hk-nav-toggle')?.focus(); } } },
 					Object.keys(views).filter(key => Object.hasOwn(config.links, key) && (key !== 'analytics' || Object.hasOwn(config.activeWorkspaces, key) || current === key)).map(key => h('a', { key, href: config.links[key], 'aria-current': current === key ? 'page' : undefined }, views[key]))
 				)
 			),
-			h('main', { className: 'hk-content' }, h(render[current]))
+			h('main', { className: 'hk-content' }, h(render[current], current === 'settings' ? appearanceProps : undefined))
 		);
 	}
 	wp.element.createRoot(mount).render(h(App));
