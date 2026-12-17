@@ -3,7 +3,7 @@ Contributors: uibms
 Tags: analytics, posthog, dashboard
 Requires at least: 6.9
 Requires PHP: 8.3
-Stable tag: 0.0.20
+Stable tag: 0.0.21
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,7 +11,7 @@ Independent modular WordPress integration for PostHog, with automatic tracking a
 
 == Description ==
 
-WP HogKit provides a modular PostHog integration. Enable Web Analytics in Products, connect a PostHog project, and HogKit synchronizes the project's public tracking token and loads PostHog on public pages. It captures pageviews and autocapture events. HogKit-managed SDK configuration keeps session recording and surveys off until dedicated integrations are available. The standard Analytics report includes visitors, pageviews, sessions, average session duration, bounce rate, previous-period comparisons, top pages, traffic sources and conversion goals. Optional detailed reports add selectable daily trend charts, channel share, interactive country activity map, page and acquisition breakdown charts, entry-to-exit session flows, outbound destinations, country/region/city and device/browser/OS breakdowns, active-hour heatmap and Core Web Vitals status charts. Disable Web Analytics to stop new collection. Enable Heatmaps separately in Product Center to opt into official PostHog heatmap capture. The Heatmaps workspace selects a public site page and opens the native PostHog editor, saved heatmaps, toolbar or capture URL settings.
+WP HogKit provides a modular PostHog integration. Enable Web Analytics in Products, connect a PostHog project, and HogKit synchronizes the project's public tracking token and loads PostHog on public pages. It captures pageviews and autocapture events. HogKit-managed SDK configuration keeps session recording and surveys off until dedicated integrations are available. The standard Analytics report includes visitors, pageviews, sessions, average session duration, bounce rate, previous-period comparisons, top pages, traffic sources and conversion goals. Optional detailed reports add selectable daily trend charts, channel share, interactive country activity map, page and acquisition breakdown charts, entry-to-exit session flows, outbound destinations, country/region/city and device/browser/OS breakdowns, active-hour heatmap and Core Web Vitals status charts. Disable Web Analytics to stop new collection. Enable Heatmaps separately in Product Center to opt into official PostHog heatmap capture. The Heatmaps workspace displays the official heatmap renderer over a public page preview inside WordPress, with the native PostHog editor, saved heatmaps, toolbar and capture settings available separately.
 
 == External services ==
 
@@ -19,7 +19,7 @@ When an administrator verifies or tests a connection, the WordPress server sends
 
 Detailed reports are separately enabled in Analytics. On first setup, HogKit creates or reuses one fixed, host-scoped PostHog Data Modeling Endpoint with bounded aggregate queries for 1, 7, 30 and 90 complete days. Setup requires `endpoint:read` and `endpoint:write`; later report reads require `endpoint:read`. The endpoint returns aggregates only, with no raw event export. It is run when detailed reports are enabled and when the Analytics screen is opened; its response includes all four ranges, so changing the reporting period does not trigger another Endpoint run. Results use the configured local cache limit and five-minute cache alongside PostHog's 15-minute endpoint freshness. Detailed reports include daily traffic, pages, entry/exit paths, outbound clicks, channels, referrers, UTMs, geography, device/browser/OS and activity by weekday/hour. Geography depends on PostHog's GeoIP enrichment. Enabling detailed reports configures Web Vitals capture (LCP, INP, CLS and FCP) for eligible public visits; also enable Web Vitals autocapture in the PostHog project settings. Data starts after both settings are active and is not backfilled. HogKit's existing visitor and consent controls still apply. Detailed aggregates may include internal and test visits recorded for this hostname. Disabling detailed reports stops endpoint reads and Web Vitals capture, but leaves the saved endpoint in PostHog for the administrator to manage. Uninstalling does not delete remote endpoints.
 
-Heatmap capture sends interaction coordinates, scroll and associated metadata to PostHog through its official JavaScript SDK only when both products are enabled and the site tracking eligibility rules permit it. PostHog enforces project capture URL and plan limits. The native viewer requires a PostHog sign-in; HogKit does not embed the PostHog application or store heatmap events, screenshots or session recordings locally. See https://posthog.com/docs/toolbar/heatmaps.
+Heatmap capture sends interaction coordinates, scroll and associated metadata to PostHog through its official JavaScript SDK only when both products are enabled and the site tracking eligibility rules permit it. PostHog enforces project capture URL and plan limits. The local viewer reads aggregate coordinates through the PostHog Heatmaps API with heatmap:read and uses the original MIT heatmap.js renderer and adapted PostHog visualization algorithms. A passive same-site iframe previews the current page; scripts are disabled in this preview. No screenshots, raw events or session recordings are stored locally. The full native PostHog app remains available for saved screenshots and session replay. See https://posthog.com/docs/toolbar/heatmaps.
 
 == Connection setup ==
 
@@ -30,6 +30,11 @@ Use HTTPS for WordPress administration and a dedicated PostHog personal or servi
 Install the plugin ZIP in a single-site WordPress installation with WordPress 6.9+ and PHP 8.3+. Activate and open HogKit. Multisite is not supported in this foundation. Deactivation retains local settings, encrypted connection, product intent, aggregate cache and appearance preference. Uninstall on a supported single site removes recognized HogKit records and capabilities. Historical analytics storage is not implemented.
 
 == Changelog ==
+
+= 0.0.21 =
+* Embed official PostHog heatmap.js rendering, coordinate and scroll-depth algorithms adapted to WordPress Element.
+* Add site page preview, device width, date, aggregation, accuracy and palette controls. Requires a scoped heatmap:read API key.
+* Preserve native PostHog links for saved screenshots, element-anchored clickmaps and replay workflows.
 
 = 0.0.20 =
 * Added opt-in PostHog Heatmaps capture and the native PostHog viewer, saved heatmaps, capture URL settings and toolbar links.

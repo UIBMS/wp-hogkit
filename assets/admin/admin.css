@@ -185,3 +185,17 @@
 /* Heatmaps: native viewer launch and safe local page selection. */
 #wphogkit-root .hk-heatmap-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 #wphogkit-root .hk-heatmap-url { width:100%; max-width:680px; padding:8px 10px; min-height:36px; border:1px solid var(--hk-control-border); border-radius:5px; background:var(--hk-surface); color:var(--hk-text); }
+/* PostHog-inspired native visualizer; WP controls and scoped layout. */
+#wphogkit-root .hk-heatmap-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; align-items:start; }
+#wphogkit-root .hk-heatmap-filter { display:flex; flex-direction:column; gap:5px; font-size:12px; }
+#wphogkit-root .hk-heatmap-filter select { width:100%; }
+#wphogkit-root .hk-ph-preview-wrap { border:1px solid var(--hk-border); border-radius:6px; overflow:hidden; }
+#wphogkit-root .hk-ph-scrollbar { display:flex; align-items:center; gap:12px; padding:10px; background:var(--hk-surface); }
+#wphogkit-root .hk-ph-scrollbar input { flex:1; }
+#wphogkit-root .hk-ph-scroll-x { overflow:auto; background:#e8e8e8; }
+#wphogkit-root .hk-ph-viewport { position:relative; margin:0 auto; overflow:hidden; background:white; }
+#wphogkit-root .hk-ph-viewport iframe { display:block; border:0; pointer-events:none; }
+#wphogkit-root .hk-ph-overlay,#wphogkit-root .hk-ph-canvas,#wphogkit-root .hk-ph-document,#wphogkit-root .hk-ph-depth { position:absolute; left:0; top:0; pointer-events:none; overflow:hidden; }
+#wphogkit-root .hk-ph-depth { width:100%; height:100%; }
+#wphogkit-root .hk-ph-depth-band { position:absolute; left:0; width:100%; opacity:.5; }
+#wphogkit-root .hk-ph-hover { position:absolute; z-index:3; top:10px; right:10px; background:#111; color:white; padding:8px; border-radius:4px; pointer-events:none; }
