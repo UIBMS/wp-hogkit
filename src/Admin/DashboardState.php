@@ -20,7 +20,7 @@ final class DashboardState {
 			$intent = array();
 			$available = false;
 		}
-		$manager = new ModuleManager( Catalog::registry(), $intent, 'saved' === $connection_state ? array( 'web-analytics' ) : array() );
+		$manager = new ModuleManager( Catalog::registry(), $intent, 'saved' === $connection_state ? array( 'web-analytics', 'heatmaps' ) : array() );
 		$manager->boot_admin();
 		return array( 'manager' => $manager, 'intent' => $intent, 'available' => $available );
 	}

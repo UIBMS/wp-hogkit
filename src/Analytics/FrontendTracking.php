@@ -21,7 +21,8 @@ final class FrontendTracking {
 			return;
 		}
 		try {
-			if ( ! isset( ModuleSettings::read()['web-analytics'] ) ) {
+			$modules = ModuleSettings::read();
+			if ( ! isset( $modules['web-analytics'] ) ) {
 				return;
 			}
 			$preferences = TrackingPreferences::read();
@@ -41,6 +42,9 @@ final class FrontendTracking {
 			return;
 		}
 		$sdk_options = TrackingPreferences::sdk_options( $preferences );
+		// Explicit site-level opt-in; PostHog enforces project capture URL rules.
+		$sdk_options['enable_heatmaps'] = isset( $modules['heatmaps'] );
+		$sdk_options['ui_host'] = \WPHogKit\Core\Connection\Profile::HOSTS[ $tracking['region'] ];
 		if ( is_string( $tracking['host'] ?? null ) && AdvancedAnalyticsReport::enabled_for_project( $tracking['region'], $tracking['projectId'], $tracking['host'] ) ) {
 			$sdk_options['capture_performance'] = array( 'web_vitals' => true );
 		}

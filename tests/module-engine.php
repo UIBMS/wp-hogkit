@@ -61,7 +61,7 @@ $planned = new ModuleManager( $catalog );
 $planned->boot_admin();
 $implemented = 0;
 foreach ( $planned->products() as $product ) {
-	if ( 'web-analytics' === $product['id'] ) {
+	if ( in_array( $product['id'], array( 'web-analytics', 'heatmaps' ), true ) ) {
 		++$implemented;
 		check( 'installed' === $product['implementation'] && 'disabled' === $product['intent'] && 'incomplete' === $product['configuration'] && 'off' === $product['collection'] && 'unknown' === $product['remote'] && 'unconfigured' === $product['reporting'] && 'inactive' === $product['adminRuntime'], 'Installed Web Analytics remains off by default' );
 	} else {
@@ -69,7 +69,7 @@ foreach ( $planned->products() as $product ) {
 	}
 	check( isset( Catalog::groups()[ $product['group'] ] ), 'Known group' );
 }
-check( 1 === $implemented && array() === $planned->workspaces() && 0 === $planned->enabled_count(), 'Implemented module remains disabled until selected' );
+check( 2 === $implemented && array() === $planned->workspaces() && 0 === $planned->enabled_count(), 'Implemented module remains disabled until selected' );
 check( array( 'web-analytics' => true ) === $planned->plan_transition( 'web-analytics', true ), 'Installed module has an explicit local enable transition' );
 $enabled_unconfigured = new ModuleManager( $catalog, array( 'web-analytics' => true ) );
 $enabled_unconfigured->boot_admin();

@@ -12,6 +12,7 @@ namespace WPHogKit\Admin;
 
 use WPHogKit\Core\Connection\Connection;
 use WPHogKit\Analytics\TrackingPreferences;
+use WPHogKit\Heatmaps\HeatmapsModule;
 use WPHogKit\Analytics\AdvancedAnalyticsReport;
 use WPHogKit\Analytics\LiveReport;
 use WPHogKit\Core\Module\Catalog;
@@ -75,6 +76,9 @@ final class DashboardConfig {
 				'action'                 => admin_url( 'admin-ajax.php' ),
 				'nonce'                  => wp_create_nonce( AnalyticsController::ACTION ),
 			);
+		}
+		if ( 'heatmaps' === $view && PermissionPolicy::can_manage_settings() ) {
+			$config['heatmaps'] = HeatmapsModule::configuration( $details, $intent, $module_settings_available );
 		}
 		if ( 'overview' === $view || 'settings' === $view ) {
 			$config['widgets'] = array_map( static function ( array $widget ) use ( $prefs ): array {

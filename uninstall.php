@@ -58,7 +58,7 @@ if ( is_array( $wphogkit_advanced ) && 5 === count( $wphogkit_advanced ) && in_a
 delete_option( Identifiers::SETTINGS_OPTION );
 delete_option( Identifiers::SCHEMA_OPTION );
 $wphogkit_modules = get_option( Identifiers::MODULES_OPTION, null );
-if ( null === $wphogkit_modules || array() === $wphogkit_modules || array( 'web-analytics' => true ) === $wphogkit_modules ) {
+if ( null === $wphogkit_modules || ( is_array( $wphogkit_modules ) && ! array_diff_key( $wphogkit_modules, array( 'web-analytics' => true, 'heatmaps' => true ) ) && count( array_filter( $wphogkit_modules, static fn( $flag ): bool => true === $flag ) ) === count( $wphogkit_modules ) ) ) {
 	delete_option( Identifiers::MODULES_OPTION );
 }
 $wphogkit_cache = get_option( Identifiers::CACHE_OPTION, null );

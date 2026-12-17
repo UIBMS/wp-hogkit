@@ -4,10 +4,11 @@ const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
 const source = fs.readFileSync(path.join(__dirname, '../assets/admin/admin.js'), 'utf8');
-const links = Object.fromEntries(['overview','analytics','products','settings','diagnostics'].map(v=>[v, '/wp-admin/admin.php?page=wp-hogkit&view='+v]));
+const links = Object.fromEntries(['overview','analytics','heatmaps','products','settings','diagnostics'].map(v=>[v, '/wp-admin/admin.php?page=wp-hogkit&view='+v]));
 const webAnalytics = {id:'web-analytics',name:'Web Analytics',description:'Website traffic and audience reports',group:'analytics',implementation:'installed',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'disabled'};
-const plannedProduct = {id:'heatmaps',name:'Heatmaps',description:'Page interactions and scroll depth',group:'analytics',implementation:'planned',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'planned'};
-const config = {productGroups:{analytics:'Analytics'},products:[webAnalytics,plannedProduct],enabledCount:0,contract:1,version:'0.0.5',moduleSettingsAvailable:true,connection:{state:'unconfigured',vaultAvailable:true,canRemove:false,canReplace:true},connectionAction:{url:'/wp-admin/admin-post.php',nonce:'connect-fixture',secure:true},moduleAction:{url:'/wp-admin/admin-post.php',nonce:'module-fixture'},view:'overview',appearance:'auto',links,appearanceAction:{url:'/wp-admin/admin-post.php',nonce:'fixture'},storage:{cache_bytes:2000000,diagnostics_bytes:1000000,history_bytes:50000000}};
+const plannedProduct = {id:'session-replay',name:'Session Replay',description:'Session recordings',group:'analytics',implementation:'planned',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'planned'};
+const heatmapsProduct = {...webAnalytics,id:'heatmaps',name:'Heatmaps',description:'Page interactions and scroll depth'};
+const config = {productGroups:{analytics:'Analytics'},products:[webAnalytics,heatmapsProduct,plannedProduct],enabledCount:0,contract:1,version:'0.0.5',moduleSettingsAvailable:true,connection:{state:'unconfigured',vaultAvailable:true,canRemove:false,canReplace:true},connectionAction:{url:'/wp-admin/admin-post.php',nonce:'connect-fixture',secure:true},moduleAction:{url:'/wp-admin/admin-post.php',nonce:'module-fixture'},view:'overview',appearance:'auto',links,appearanceAction:{url:'/wp-admin/admin-post.php',nonce:'fixture'},storage:{cache_bytes:2000000,diagnostics_bytes:1000000,history_bytes:50000000}};
 function mount(view, patch={}, raw=undefined) {
 	let tree;
 	const node={dataset:{config:raw === undefined ? JSON.stringify({...config,view,...patch}) : raw}};
@@ -40,7 +41,7 @@ test('Product Center distinguishes the first installed product from planned prod
 	assert.match(stringify(tree),/Disabled/);
 	assert.match(stringify(tree),/Heatmaps/);
 	assert.match(stringify(tree),/Planned/);
-	let forms=0;walk(tree,n=>{if(n.type==='form'&&n.children.some(child=>child?.props?.name==='module_id'))forms++;});assert.equal(forms,1);
+	let forms=0;walk(tree,n=>{if(n.type==='form'&&n.children.some(child=>child?.props?.name==='module_id'))forms++;});assert.equal(forms,2);
 	let checkbox=0;walk(tree,n=>{if(n.type==='input'&&n.props.type==='checkbox')checkbox++;});assert.equal(checkbox,0);
 });
 test('settings expose approved limits, not operational storage controls',()=>{
@@ -223,4 +224,18 @@ test('official PostHog vectors, ISO matching, saturation and accessible selectio
 	assert.equal(selected, 'Cyprus');
 	cyprus.props.onClick();
 	assert.equal(selected, 'Cyprus');
+});
+
+test('native Heatmaps navigation uses the configured region and page, never a private token',()=>{
+ const {tree}=mount('heatmaps',{heatmaps:{enabled:true,available:true,analyticsEnabled:true,trackingReady:true,base:'https://eu.posthog.com/project/123',home:'https://test.invalid/',pages:[{label:'Home',url:'https://test.invalid/'}]},activeWorkspaces:{heatmaps:'Heatmaps'}});
+ const hrefs=[];walk(tree,n=>{if(n.type==='a')hrefs.push(n.props.href);});
+ assert.ok(hrefs.includes('https://eu.posthog.com/project/123/heatmaps/new?pageURL=https%3A%2F%2Ftest.invalid%2F'));
+ assert.ok(hrefs.includes('https://eu.posthog.com/project/123/settings/environment-heatmaps'));
+ assert.ok(hrefs.includes('https://eu.posthog.com/project/123/toolbar'));
+ assert.doesNotMatch(stringify(tree),/phc_|phx_/);
+});
+test('Heatmaps fails closed for invalid PostHog host or disabled product',()=>{
+ const options={enabled:true,available:true,analyticsEnabled:true,trackingReady:true,base:'https://bad.invalid/project/123',home:'https://test.invalid/',pages:[]};
+ assert.match(stringify(mount('heatmaps',{heatmaps:options}).tree),/Connection required/);
+ assert.match(stringify(mount('heatmaps',{heatmaps:{...options,enabled:false}}).tree),/Heatmaps disabled/);
 });

@@ -9,7 +9,7 @@ The product is an independent, modular PostHog toolkit for WordPress sites, not 
 | HK-03.2 | Live Analytics verification | Validate endpoint permissions and result shapes, test empty/filtered traffic and time zones, compare representative counts with PostHog, and confirm Web Vitals settings/consent on a staging site. |
 | HK-03.3 | Analytics visualizations (v0.0.18) | Interactive visitors/pageviews/sessions trend; traffic-channel donut; entry-to-exit session-flow diagram; charted breakdowns; selectable country map and ranking; weekday/hour heatmap; status-colored Core Web Vitals. Endpoint query and normalized response remain aggregate-only. Demo deployed for manual validation. |
 | HK-03.4 | Official map (v0.0.19) | Pinned PostHog web WorldMap geometry and render algorithm, WordPress aggregate adapter and license. |
-| HK-04.0 | Heatmaps | Site page selection, collection controls and supported native PostHog visualization/deep links; validate the API and privacy contract before building an embedded viewer. |
+| HK-04.0 | Heatmaps (v0.0.20) | Explicit collection opt-in, site page selection, official viewer and native capture-settings/toolbar deep links. No embedded viewer; official renderer stays in PostHog. |
 | HK-04.1 | Session Replay | Explicit opt-in; sampling, masking and consent; use supported native recording views. |
 | HK-05.0 | WordPress-aware event integrations | Optional WordPress, WooCommerce and form connectors; allowlisted aggregate events and no unnecessary identifiers. |
 | HK-06.0 | Surveys | Optional explicit activation and supported survey management. |
@@ -22,3 +22,9 @@ The product is an independent, modular PostHog toolkit for WordPress sites, not 
 - Separate product enablement from remote access and tracking readiness. Respect user-selected tracking preferences and consent integrations. Dedicated products must explicitly enable additional collection; no automatic replay or survey activation.
 - Defer feature flags, experimentation, infrastructure observability, data pipelines/warehouse and AI observability unless a concrete WordPress use case justifies them. Product Center lists only Web Analytics, Heatmaps, Session Replay and Surveys. Acquisition/campaign reports are part of Analytics; WordPress event connectors and Smart Insights are future HogKit capabilities, not separate PostHog product placeholders. Deferred products are excluded from the catalog until deliberately adopted.
 - Keep existing settings and upgrade compatibility, avoid unnecessary dependencies and repeated requests. Focused local checks per batch; full CI/WordPress compatibility checks at major milestones only.
+
+## Heatmaps upstream contract
+
+- Official PostHog SDK configuration: `enable_heatmaps` (explicit true/false); the existing pageleave/autocapture settings remain enabled and replay/surveys remain disabled. The SDK's `ui_host` points to the connected regional application.
+- Official viewer routes are verified against the upstream [Web Analytics manifest](https://github.com/PostHog/posthog/blob/master/products/web_analytics/manifest.tsx) and [browser logic](https://github.com/PostHog/posthog/blob/master/products/web_analytics/frontend/heatmaps/components/heatmapsBrowserLogic.ts): `/heatmaps`, `/heatmaps/new?pageURL=...`, `/toolbar`, and `/settings/environment-heatmaps`. The site URL is passed only by the user's explicit navigation.
+- [Official Heatmaps documentation](https://posthog.com/docs/toolbar/heatmaps): native capture URL allowlist, plan restrictions, and feature set. All rendering, calculations, saved heatmap management, authorization and data handling stay in the PostHog app. No upstream heatmap renderer or other new dependency is redistributed. A native embedded viewer is not claimed.
