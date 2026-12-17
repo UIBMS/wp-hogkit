@@ -1,0 +1,15 @@
+# HK-02.4 — Tracking validation and today's traffic
+
+- Existing installations keep the 0.0.10 collection defaults. Explicit settings choices control audience, analytics storage, and person profile creation. No consent bypass, manual pageview, server-side pageview, or additional cookie banner. Returning false from the `wphogkit_allow_tracking` PHP filter suppresses HogKit's SDK on that server-rendered page. Configure the site's existing consent integration and ensure personalized requests bypass shared page caching; purge public caches after changing tracking settings.
+- Page memory resets at navigation. Local storage is not a consent exemption. Cookieless mode requires enabling it in the PostHog project; otherwise events may be discarded. It is an explicit setting and forces no person profiles.
+- Verify tracking is a manual single aggregate over the last 24 hours for the exact hostname. Counts pageviews, page leaves, distinct path values and distinct session IDs with pageviews. Counts do not establish that each page was tracked once or that every session ended.
+- Today's optional report is separate from project-wide native Web Analytics digest. UTC day; exact site hostname; test accounts included; visitors are distinct person IDs with pageviews; sessions are distinct nonempty session IDs with pageviews, even if started before midnight. No bounce rate or average session duration estimated.
+- Admin explicitly enables the report; deterministic host-derived name `wp_hogkit_today_<hash>`; no arbitrary URL or SQL input. Reuse only if the pinned version 1 query matches. Creation requires endpoint:write, reads endpoint:read. Do not edit or delete remote endpoints. Unmaterialized because requests are interactive and freshness matters. Fifteen-minute endpoint freshness; five-minute local bounded cache. UTC day rollover checked. Local site/project binding cannot be reused for a different connection. No polling, scheduling, or recurring Query API usage.
+- Source references: [Endpoints API](https://posthog.com/docs/api/endpoints), [Endpoint calls](https://posthog.com/docs/endpoints/surfaces/api), [JavaScript persistence](https://posthog.com/docs/libraries/js/persistence), [SDK configuration](https://posthog.com/docs/libraries/js/config).
+
+## Manual verification
+
+1. Confirm connection and enabled Web Analytics; check public pages for a single SDK, navigate between pages, close/navigate away, let ingestion settle. Do not bypass privacy settings or bot filters.
+2. Open Analytics; verify tracking explicitly; compare host-filtered event counts in PostHog. Zero page leaves means unverified session-end coverage, not a connection failure.
+3. Enable Today's traffic (with appropriate API key permissions); compare UTC hostname-specific counts. Disable and verify no automatic Endpoint reads. Existing completed-day reports remain available regardless of Endpoint access.
+4. Save each tracking preference in a controlled environment and check fresh uncached pages, including logged-in exclusions, browser storage and existing consent. Restore intended collection settings after testing.

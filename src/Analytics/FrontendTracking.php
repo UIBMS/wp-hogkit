@@ -24,6 +24,10 @@ final class FrontendTracking {
 			if ( ! isset( ModuleSettings::read()['web-analytics'] ) ) {
 				return;
 			}
+			$preferences = TrackingPreferences::read();
+			if ( ! TrackingPreferences::allowed( $preferences ) ) {
+				return;
+			}
 			$tracking = ( new Connection() )->tracking_configuration();
 		} catch ( \Throwable $error ) {
 			return;
@@ -36,7 +40,11 @@ final class FrontendTracking {
 		if ( ! is_string( $token ) || ! is_string( $host ) ) {
 			return;
 		}
-		$script = str_replace( array( '__WPHOGKIT_TOKEN__', '__WPHOGKIT_HOST__' ), array( $token, $host ), self::bootstrap() );
+		$options = wp_json_encode( (object) TrackingPreferences::sdk_options( $preferences ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT );
+		if ( ! is_string( $options ) ) {
+			return;
+		}
+		$script = str_replace( array( '__WPHOGKIT_TOKEN__', '__WPHOGKIT_HOST__', '__WPHOGKIT_OPTIONS__' ), array( $token, $host, $options ), self::bootstrap() );
 		// Use the WordPress script registry to emit this handle only once per page.
 		if ( ! wp_script_is( 'wphogkit-posthog-sdk', 'enqueued' ) ) {
 			wp_register_script( 'wphogkit-posthog-sdk', false, array(), WPHOGKIT_VERSION, false );
@@ -63,13 +71,13 @@ final class FrontendTracking {
 			e._i.push([i, s, a]);
 		}, e.__SV = 1);
 	}(document, window.posthog || []);
-	window.posthog.init(__WPHOGKIT_TOKEN__, {
+	window.posthog.init(__WPHOGKIT_TOKEN__, Object.assign({
 		api_host: __WPHOGKIT_HOST__,
 		defaults: '2026-08-30',
 		capture_pageview: true,
 		capture_pageleave: 'if_capture_pageview',
 		autocapture: true
-	});
+	}, __WPHOGKIT_OPTIONS__));
 })(window, document);
 JS;
 	}

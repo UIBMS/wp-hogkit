@@ -14,6 +14,7 @@ use WPHogKit\Admin\AppearanceController;
 use WPHogKit\Admin\AnalyticsController;
 use WPHogKit\Admin\ConnectionController;
 use WPHogKit\Admin\ModuleController;
+use WPHogKit\Admin\TrackingController;
 use WPHogKit\Analytics\FrontendTracking;
 
 final class Plugin {
@@ -36,5 +37,6 @@ final class Plugin {
 		( new AppearanceController() )->register();
 		( new ConnectionController() )->register();
 		( new ModuleController() )->register();
+		( new TrackingController() )->register();
 	}
 }
