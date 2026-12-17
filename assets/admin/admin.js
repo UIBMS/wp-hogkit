@@ -512,7 +512,7 @@
 		'macedonia': 'north macedonia', 'state of palestine': 'palestine', 'congo': 'republic of the congo', 'democratic republic of the congo': 'democratic republic of the congo'
 	};
 	function validWorldMap(value) {
-		return Array.isArray(value) && value.length >= 100 && value.length <= 220 && value.every(country => isRecord(country) && isText(country.name) && isText(country.path) && country.path.length <= 30000);
+		return Array.isArray(value) && value.length >= 100 && value.length <= 260 && value.every(country => isRecord(country) && isText(country.name) && isText(country.path) && country.path.length <= 100000);
 	}
 	function lineGeometry(items, key) {
 		const width = 760, height = 250, left = 48, right = 18, top = 18, bottom = 34;
@@ -884,7 +884,7 @@
 			return reverse ? countryLookup.get(reverse) : undefined;
 		};
 		const mappedCountries = (worldMap || []).map(country => {
-			const row = countryMatch(country.name);
+			const row = countryMatch(country.id) || countryMatch(country.name);
 			return { ...country, row, value: row?.ranges?.[days]?.[mapMetric] || 0 };
 		});
 		const mapMaximum = Math.max(1, ...mappedCountries.map(country => country.value));
@@ -899,12 +899,12 @@
 			!worldMap && !worldMapError ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading the local world map…', 'wp-hogkit')) : null,
 			worldMap ? h('div', { className: 'hk-map-layout' },
 				h('div', { className: 'hk-map-canvas' },
-					h('svg', { className: 'hk-world-map', viewBox: '0 0 960 500', role: 'group', 'aria-label': __('Interactive world map. Select a country to inspect its analytics.', 'wp-hogkit') },
+					h('svg', { className: 'hk-world-map', viewBox: '0 0 2754 1200', role: 'group', 'aria-label': __('Interactive world map. Select a country to inspect its analytics.', 'wp-hogkit') },
 						mappedCountries.map(country => {
 							const level = country.value > 0 ? Math.min(4, Math.ceil(country.value / mapMaximum * 4)) : 0;
 							const isSelected = selectedMapCountry === country.name;
 							const valueText = country.value.toLocaleString() + ' ' + mapMetricLabel;
-							return h('path', { key: country.id, d: country.path, className: `hk-map-country level-${level}${isSelected ? ' is-selected' : ''}`, tabIndex: 0, role: 'button', 'aria-pressed': isSelected, 'aria-label': country.name + ': ' + valueText, title: country.name + ': ' + valueText, onClick: () => setSelectedMapCountry(country.name), onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedMapCountry(country.name); } } });
+							return h('path', { key: country.id, d: country.path, className: `hk-map-country landxx level-${level}${isSelected ? ' is-selected' : ''}`, style: country.value > 0 ? { fill: `color-mix(in srgb, var(--hk-accent, #d97706) ${Math.round(30 + 70 * country.value / mapMaximum)}%, var(--hk-map-base, #d1d5db))` } : undefined, fillRule: 'evenodd', strokeWidth: 2, tabIndex: 0, role: 'button', 'aria-pressed': isSelected, 'aria-label': country.name + ': ' + valueText, title: country.name + ': ' + valueText, onClick: () => setSelectedMapCountry(country.name), onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedMapCountry(country.name); } } });
 						})
 					),
 					h('div', { className: 'hk-map-legend', 'aria-label': __('Less to more', 'wp-hogkit') },
