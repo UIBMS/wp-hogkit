@@ -3,7 +3,7 @@ Contributors: uibms
 Tags: analytics, posthog, dashboard
 Requires at least: 6.9
 Requires PHP: 8.3
-Stable tag: 0.0.22
+Stable tag: 0.0.23
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -19,7 +19,7 @@ When an administrator verifies or tests a connection, the WordPress server sends
 
 Detailed reports are separately enabled in Analytics. On first setup, HogKit creates or reuses one fixed, host-scoped PostHog Data Modeling Endpoint with bounded aggregate queries for 1, 7, 30 and 90 complete days. Setup requires `endpoint:read` and `endpoint:write`; later report reads require `endpoint:read`. The endpoint returns aggregates only, with no raw event export. It is run when detailed reports are enabled and when the Analytics screen is opened; its response includes all four ranges, so changing the reporting period does not trigger another Endpoint run. Results use the configured local cache limit and five-minute cache alongside PostHog's 15-minute endpoint freshness. Detailed reports include daily traffic, pages, entry/exit paths, outbound clicks, channels, referrers, UTMs, geography, device/browser/OS and activity by weekday/hour. Geography depends on PostHog's GeoIP enrichment. Enabling detailed reports configures Web Vitals capture (LCP, INP, CLS and FCP) for eligible public visits; also enable Web Vitals autocapture in the PostHog project settings. Data starts after both settings are active and is not backfilled. HogKit's existing visitor and consent controls still apply. Detailed aggregates may include internal and test visits recorded for this hostname. Disabling detailed reports stops endpoint reads and Web Vitals capture, but leaves the saved endpoint in PostHog for the administrator to manage. Uninstalling does not delete remote endpoints.
 
-Heatmap capture sends interaction coordinates, scroll and associated metadata to PostHog through its official JavaScript SDK only when both products are enabled and the site tracking eligibility rules permit it. PostHog enforces project capture URL and plan limits. The local viewer reads aggregate coordinates through the PostHog Heatmaps API with heatmap:read and uses the original MIT heatmap.js renderer and adapted PostHog visualization algorithms. A passive same-site iframe previews the current page; scripts are disabled in this preview. No screenshots, raw events or session recordings are stored locally. The full native PostHog app remains available for saved screenshots and session replay. See https://posthog.com/docs/toolbar/heatmaps.
+Heatmap capture sends interaction coordinates, scroll and associated metadata to PostHog through its official JavaScript SDK only when both products are enabled and the site tracking eligibility rules permit it. PostHog enforces project capture URL and plan limits. The local viewer reads aggregate coordinates automatically on opening Heatmaps or changing report filters (without background polling) through the PostHog Heatmaps API with heatmap:read and uses the original MIT heatmap.js renderer and adapted PostHog visualization algorithms. A passive same-site iframe previews the current page; scripts are disabled in this preview. No screenshots, raw events or session recordings are stored locally. The full native PostHog app remains available for saved screenshots and session replay. See https://posthog.com/docs/toolbar/heatmaps.
 
 == Connection setup ==
 
@@ -30,6 +30,10 @@ Use HTTPS for WordPress administration and a dedicated PostHog personal or servi
 Install the plugin ZIP in a single-site WordPress installation with WordPress 6.9+ and PHP 8.3+. Activate and open HogKit. Multisite is not supported in this foundation. Deactivation retains local settings, encrypted connection, product intent, aggregate cache and appearance preference. Uninstall on a supported single site removes recognized HogKit records and capabilities. Historical analytics storage is not implemented.
 
 == Changelog ==
+
+= 0.0.23 =
+* Load Heatmaps automatically on opening the report or changing filters; remove the manual load button.
+* Debounce custom URLs and cancel superseded reads; no background polling.
 
 = 0.0.22 =
 * Simplify Heatmaps to page, map type, viewport, date range and load.

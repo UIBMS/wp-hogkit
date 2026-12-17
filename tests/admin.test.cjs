@@ -231,7 +231,7 @@ test('Heatmaps report stays local and advanced choices are in Settings',()=>{
  const hrefs=[];walk(tree,n=>{if(n.type==='a')hrefs.push(n.props.href);});
  assert.ok(hrefs.some(href=>href.endsWith('#hk-heatmap-settings')));
  assert.ok(!hrefs.some(href=>href.includes('posthog.com')));
- assert.doesNotMatch(stringify(tree),/Aggregation|Viewport accuracy|Fixed elements|Exclude test accounts|Manage collection|phc_|phx_/);
+ assert.doesNotMatch(stringify(tree),/Aggregation|Viewport accuracy|Fixed elements|Exclude test accounts|Manage collection|Load heatmap|phc_|phx_/);
  const settingsTree=mount('settings',{heatmapPreferenceAction:{url:'/wp-admin/admin-post.php',nonce:'heatmap-fixture'},connection:{state:'saved',region:'eu',projectId:'123',verifiedAt:'2026-12-17 10:00:00',trackingReady:true,vaultAvailable:true,canRemove:true,canReplace:true},heatmapPreferences:{aggregation:'unique_visitors',accuracy:80,palette:'red',fixedMode:'hidden',excludeTest:true}}).tree;
  const settingsHrefs=[];walk(settingsTree,n=>{if(n.type==='a')settingsHrefs.push(n.props.href);});
  assert.ok(settingsHrefs.includes('https://eu.posthog.com/project/123/settings/environment-heatmaps'));

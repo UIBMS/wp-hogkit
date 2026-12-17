@@ -75,6 +75,7 @@
 		const [scroll, setScroll] = useState(0);
 		const [hover, setHover] = useState(null);
 		const [previewError, setPreviewError] = useState(false);
+		useEffect(() => { setHover(null); }, [points, type]);
 		const height = width < 500 ? 780 : 800;
 		const canvasHeight = Math.min(MAX_HEATMAP_HEIGHT, Math.max(height, pageHeight, Math.ceil((points.reduce((max, point) => Math.max(max, point.y), 0) + 100) / 100) * 100));
 		const fixed = useMemo(() => fixedMode === 'fixed' ? points.filter(p => p.targetFixed && p.y < height) : [], [points, fixedMode, height]);

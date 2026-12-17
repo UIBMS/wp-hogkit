@@ -36,3 +36,7 @@ Official renderer source pinned in assets/admin/posthog-heatmap-license.json. No
 - Report-only Heatmaps workspace; advanced personal defaults and external tools moved to Settings.
 - Collection remains explicitly controlled in Product Center; no tracking changes on upgrade.
 - Compact responsive navigation and appearance preferences in Settings.
+
+### HK-04.2 — Automatic heatmap loading (v0.0.23)
+
+- Load on entry and filter changes, with debouncing, superseded request cancellation, and no polling or manual load button.
