@@ -126,7 +126,7 @@
 		if (current === 'analytics' && isRecord(raw.analytics) && typeof raw.analytics.enabled === 'boolean' &&
 			typeof raw.analytics.moduleSettingsAvailable === 'boolean' && ['saved', 'unconfigured', 'locked'].includes(raw.analytics.connectionState) && isText(raw.analytics.nonce)) {
 			const url = localUrl(raw.analytics.action);
-			if (url) analytics = { enabled: raw.analytics.enabled, moduleSettingsAvailable: raw.analytics.moduleSettingsAvailable, connectionState: raw.analytics.connectionState, action: url, nonce: raw.analytics.nonce };
+			if (url) analytics = { enabled: raw.analytics.enabled, moduleSettingsAvailable: raw.analytics.moduleSettingsAvailable, connectionState: raw.analytics.connectionState, action: url, nonce: raw.analytics.nonce, trackingReady: raw.analytics.trackingReady === true, posthogUrl: ['eu', 'us'].includes(raw.analytics.region) && typeof raw.analytics.projectId === 'string' && /^[1-9][0-9]{0,15}$/.test(raw.analytics.projectId) ? 'https://' + raw.analytics.region + '.posthog.com/project/' + raw.analytics.projectId + '/web' : null };
 		}
 		return { version: raw.version, current, links, appearance: themeValues.includes(raw.appearance) ? raw.appearance : 'auto', appearanceAction, catalog, storage, connection: normalizeConnection(raw, current), connectionAction, connectionNotice, tracking, moduleAction, analytics, moduleSettingsAvailable: raw.moduleSettingsAvailable };
 	}
@@ -201,7 +201,7 @@
 					status(__('PostHog connection', 'wp-hogkit'), connectionLabel()),
 					status(__('Web Analytics', 'wp-hogkit'), !config.moduleSettingsAvailable ? __('Unavailable', 'wp-hogkit') : groups.flatMap(group => group.products).find(product => product.id === 'web-analytics')?.intent === 'enabled' ? __('Enabled', 'wp-hogkit') : __('Disabled', 'wp-hogkit')),
 					status(__('Enabled products', 'wp-hogkit'), enabledCount === null ? __('Unavailable', 'wp-hogkit') : String(enabledCount)),
-					status(__('Visitor tracking', 'wp-hogkit'), !config.moduleSettingsAvailable ? __('Unavailable', 'wp-hogkit') : !config.tracking.enabled ? __('Disabled in Products', 'wp-hogkit') : config.tracking.ready ? __('Active on public pages', 'wp-hogkit') : __('Waiting for tracking setup', 'wp-hogkit'))
+					status(__('Visitor tracking', 'wp-hogkit'), !config.moduleSettingsAvailable ? __('Unavailable', 'wp-hogkit') : !config.tracking.enabled ? __('Disabled in Products', 'wp-hogkit') : config.tracking.ready ? __('Configured for public pages', 'wp-hogkit') : __('Waiting for tracking setup', 'wp-hogkit'))
 				))
 			)
 		);
@@ -273,7 +273,7 @@
 			h('div', { className: 'hk-overview-grid' },
 				section(__('Connection', 'wp-hogkit'), connectionPanel()),
 				section(__('Privacy and collection', 'wp-hogkit'), h('div', null,
-					status(__('Website tracking', 'wp-hogkit'), !config.tracking.enabled ? __('Disabled in Products', 'wp-hogkit') : config.tracking.ready ? __('Active on public pages', 'wp-hogkit') : __('Waiting for tracking setup', 'wp-hogkit')),
+					status(__('Website tracking', 'wp-hogkit'), !config.tracking.enabled ? __('Disabled in Products', 'wp-hogkit') : config.tracking.ready ? __('Configured for public pages', 'wp-hogkit') : __('Waiting for tracking setup', 'wp-hogkit')),
 					h('p', null, !config.tracking.enabled ? __('Enable Web Analytics in Products to add PostHog tracking to public pages.', 'wp-hogkit') : config.tracking.ready ? __('PostHog loads on public pages and captures pageviews and autocapture events while Web Analytics is enabled. Disable Web Analytics in Products to stop new collection.', 'wp-hogkit') : __('Use Test & sync tracking in Connection settings to retrieve the public project token.', 'wp-hogkit'))
 				)),
 				section(__('Data & Storage', 'wp-hogkit'), h('div', null,
@@ -325,6 +325,7 @@
 	function formatMetricValue(key, value) {
 		if (value === null || value === undefined) return '—';
 		if (key === 'averageSessionDuration') return isText(value) ? value : '—';
+		if (key === 'bounceRate' && value === '—') return '—';
 		if (key === 'bounceRate') return (Math.max(0, Number(value) || 0) * 100).toFixed(1) + '%';
 		return Number(value).toLocaleString();
 	}
@@ -334,6 +335,24 @@
 		const [report, setReport] = useState(null);
 		const [error, setError] = useState('');
 		const [loading, setLoading] = useState(true);
+		const [verification, setVerification] = useState(null);
+		const [verifying, setVerifying] = useState(false);
+		const [verifyError, setVerifyError] = useState('');
+		async function verifyTracking() {
+			if (verifying || !analytics?.trackingReady) return;
+			setVerifying(true); setVerifyError(''); setVerification(null);
+			try {
+				const body = new window.URLSearchParams({ action: 'wphogkit_analytics', _ajax_nonce: analytics.nonce, operation: 'verify' });
+				const response = await window.fetch(analytics.action, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString() });
+				const payload = await response.json();
+				if (!response.ok || payload?.success !== true || !safeInteger(payload.data?.pageviews) || !isText(payload.data?.host) || !isText(payload.data?.checkedAtUtc)) {
+					const code = payload?.data?.code;
+					throw new Error(code === 'forbidden' ? __('Tracking verification needs the optional query:read permission on your PostHog server key. Your normal reports still work without it.', 'wp-hogkit') : code === 'invalid_site_host' ? __('This site hostname cannot be checked automatically.', 'wp-hogkit') : Object.hasOwn(analyticsErrors, code) ? analyticsErrors[code] : analyticsErrors.default);
+				}
+				setVerification(payload.data);
+			} catch (reason) { setVerifyError(reason instanceof Error && isText(reason.message) ? reason.message : analyticsErrors.default); }
+			finally { setVerifying(false); }
+		}
 		useEffect(() => {
 			if (!analytics || !analytics.moduleSettingsAvailable || !analytics.enabled || analytics.connectionState !== 'saved') return;
 			const controller = new window.AbortController();
@@ -418,6 +437,7 @@
 				h('div', { className: 'hk-analytics-toolbar' },
 					h('label', { htmlFor: 'hk-analytics-range' }, __('Reporting period', 'wp-hogkit')),
 					h('select', { id: 'hk-analytics-range', value: days, disabled: loading, onChange: event => { setLoading(true); setDays(event.target.value); setReport(null); setError(''); } },
+					h('option', { value: '1' }, __('Yesterday', 'wp-hogkit')),
 					h('option', { value: '7' }, __('Last 7 complete days', 'wp-hogkit')),
 					h('option', { value: '30' }, __('Last 30 complete days', 'wp-hogkit')),
 					h('option', { value: '90' }, __('Last 90 complete days', 'wp-hogkit'))
@@ -425,10 +445,17 @@
 				),
 				error ? h('p', { className: 'hk-feedback', role: 'alert' }, error) : null,
 				loading ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading analytics…', 'wp-hogkit')) : report ? h('p', { className: 'hk-muted', role: 'status' }, (report.cached ? __('Cached report', 'wp-hogkit') : __('Updated', 'wp-hogkit')) + ': ' + report.generatedAtUtc + ' UTC · ' + period) : null,
-				report && report.dataStatus !== 'ok' ? h('p', { className: 'hk-feedback', role: 'status' }, __('PostHog report status', 'wp-hogkit') + ': ' + report.dataStatus) : null,
+				report && report.dataStatus !== 'ok' ? h('p', { className: 'hk-feedback', role: 'status' }, report.dataStatus === 'no_sessions' ? __('No web sessions started in this period. Today’s traffic is not included in completed-day reports.', 'wp-hogkit') : __('PostHog returned a report with limited data. See report information below.', 'wp-hogkit')) : null,
 				report && report.range?.filterTestAccounts === true ? h('p', { className: 'hk-muted' }, __('PostHog is excluding test accounts from this report.', 'wp-hogkit')) : null,
-				report?.notes?.length ? h('ul', { className: 'hk-feedback hk-analytics-notes' }, report.notes.map((note, index) => h('li', { key: 'note-' + index }, note))) : null,
+				report?.notes?.length ? h('details', { className: 'hk-muted' }, h('summary', null, __('Report information', 'wp-hogkit')), h('ul', { className: 'hk-analytics-notes' }, report.notes.map((note, index) => h('li', { key: 'note-' + index }, note)))) : null,
 				metrics ? h('div', { className: 'hk-metric-grid' }, metricCards) : null
+			)),
+			section(__('Tracking verification', 'wp-hogkit'), h('div', { className: 'hk-stack' },
+				status(__('Tracker configuration', 'wp-hogkit'), analytics.trackingReady ? __('Ready', 'wp-hogkit') : __('Missing public tracking token', 'wp-hogkit')),
+				h('p', { className: 'hk-muted' }, __('Visit a public page, then verify recorded pageviews for this site’s hostname over the past 24 hours. A configured tracker alone does not confirm ingestion.', 'wp-hogkit')),
+				h('div', { className: 'hk-analytics-toolbar' }, h('button', { type: 'button', className: 'hk-button', disabled: verifying || !analytics.trackingReady, onClick: verifyTracking }, verifying ? __('Checking…', 'wp-hogkit') : __('Verify tracking', 'wp-hogkit')), analytics.posthogUrl ? h('a', { href: analytics.posthogUrl, target: '_blank', rel: 'noopener noreferrer' }, __('View today in PostHog', 'wp-hogkit')) : null),
+				verifyError ? h('p', { className: 'hk-feedback', role: 'alert' }, verifyError) : null,
+				verification ? h('p', { className: 'hk-feedback', role: 'status' }, verification.pageviews > 0 ? __('Pageviews received in the past 24 hours:', 'wp-hogkit') + ' ' + verification.pageviews.toLocaleString() + ' · ' + verification.host : __('No pageviews found for this hostname in the past 24 hours. Check browser blockers, cached pages, consent and the project token.', 'wp-hogkit'), h('span', { className: 'hk-muted' }, ' · ' + verification.checkedAtUtc + ' UTC')) : null
 			)),
 			report ? h('div', { className: 'hk-analytics-detail-grid' },
 				listSection(__('Top pages', 'wp-hogkit'), report.topPages, 'page', 'visitors', __('visitors', 'wp-hogkit')),

@@ -37,7 +37,12 @@ final class FrontendTracking {
 			return;
 		}
 		$script = str_replace( array( '__WPHOGKIT_TOKEN__', '__WPHOGKIT_HOST__' ), array( $token, $host ), self::bootstrap() );
-		wp_print_inline_script_tag( $script, array( 'id' => 'wphogkit-posthog-sdk' ) );
+		// Use the WordPress script registry to emit this handle only once per page.
+		if ( ! wp_script_is( 'wphogkit-posthog-sdk', 'enqueued' ) ) {
+			wp_register_script( 'wphogkit-posthog-sdk', false, array(), WPHOGKIT_VERSION, false );
+			wp_add_inline_script( 'wphogkit-posthog-sdk', $script );
+			wp_enqueue_script( 'wphogkit-posthog-sdk' );
+		}
 	}
 
 	private static function bootstrap(): string {
@@ -50,7 +55,11 @@ final class FrontendTracking {
 			function g(t, e) { var o = e.split('.'); 2 === o.length && (t = t[o[0]], e = o[1]); t[e] = function () { t.push([e].concat(Array.prototype.slice.call(arguments, 0))); }; }
 			p || ((p = t.createElement('script')).type = 'text/javascript', p.crossOrigin = 'anonymous', p.async = !0, p.src = s.api_host.replace('.i.posthog.com', '-assets.i.posthog.com') + '/static/array.js', p.onerror = function () { p = null; }, (r = t.getElementsByTagName('script')[0]), r && r.parentNode ? r.parentNode.insertBefore(p, r) : (t.head || t.documentElement).appendChild(p));
 			var u = e;
-			for (void 0 !== a ? u = e[a] = [] : a = 'posthog', u.people = u.people || [], o = 'init capture register register_once register_for_session unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset isFeatureEnabled getFeatureFlag getFeatureFlagPayload reloadFeatureFlags group identify setPersonProperties setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroups onFeatureFlags addFeatureFlagsHandler onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep'.split(' '), n = 0; n < o.length; n++) g(u, o[n]);
+			if (void 0 !== a) u = e[a] = []; else a = 'posthog';
+			u.people = u.people || [];
+			Object.defineProperty(u, 'toString', { configurable: true, enumerable: true, writable: true, value: function (loaded) { return 'posthog' + (a !== 'posthog' ? '.' + a : '') + (loaded ? '' : ' (stub)'); } });
+			Object.defineProperty(u.people, 'toString', { configurable: true, enumerable: true, writable: true, value: function () { return u.toString(1) + '.people (stub)'; } });
+			for (o = 'init capture register register_once register_for_session unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset isFeatureEnabled getFeatureFlag getFeatureFlagPayload reloadFeatureFlags group identify setPersonProperties setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroups onFeatureFlags addFeatureFlagsHandler onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep'.split(' '), n = 0; n < o.length; n++) g(u, o[n]);
 			e._i.push([i, s, a]);
 		}, e.__SV = 1);
 	}(document, window.posthog || []);

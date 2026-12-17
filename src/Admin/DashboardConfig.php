@@ -61,7 +61,11 @@ final class DashboardConfig {
 			);
 		}
 		if ( 'analytics' === $view && PermissionPolicy::can_manage_settings() ) {
+			$details = $connection->summary( true );
 			$config['analytics'] = array(
+				'trackingReady' => $details['trackingReady'] ?? false,
+				'region' => $details['region'] ?? null,
+				'projectId' => $details['projectId'] ?? null,
 				'enabled'                => isset( $intent['web-analytics'] ),
 				'moduleSettingsAvailable' => $module_settings_available,
 				'connectionState'        => $connection_state,

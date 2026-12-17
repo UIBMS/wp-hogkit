@@ -106,15 +106,41 @@ final class Transport {
 
 	/** Read one bounded, read-only report from PostHog's supported Web Analytics API. */
 	public function web_analytics_digest( #[\SensitiveParameter] Profile $profile, int $days ): AnalyticsResponse {
-		if ( ! in_array( $days, array( 7, 30, 90 ), true ) ) {
+		if ( ! in_array( $days, array( 1, 7, 30, 90 ), true ) ) {
 			return AnalyticsResponse::failure( 'invalid_range' );
 		}
 		$query = http_build_query( array( 'days' => $days, 'compare' => 'true' ), '', '&', PHP_QUERY_RFC3986 );
 		$url   = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/web_analytics/weekly_digest/?' . $query;
+		return $this->analytics_request( $profile, $url );
+	}
+
+	/** Explicit, one-off diagnostic; never used by automatic reports or background jobs. */
+	public function verify_pageviews( #[\SensitiveParameter] Profile $profile, string $host ): AnalyticsResponse {
+		// Only DNS names and IPv4 hosts can enter this fixed query. No arbitrary SQL input.
+		if ( 1 !== preg_match( '/\A[a-z0-9.-]{1,253}\z/D', $host ) ) {
+			return AnalyticsResponse::failure( 'invalid_site_host' );
+		}
+		$query = "SELECT count() FROM events WHERE event = '\$pageview' AND timestamp >= now() - INTERVAL 24 HOUR AND timestamp <= now() AND properties.\$host = '" . $host . "'";
+		$body  = wp_json_encode( array( 'query' => array( 'kind' => 'HogQLQuery', 'query' => $query ), 'name' => 'WP HogKit tracking verification' ) );
+		if ( ! is_string( $body ) ) {
+			return AnalyticsResponse::failure( 'invalid_request' );
+		}
+		$url = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/query/';
+		$result = $this->analytics_request( $profile, $url, $body );
+		if ( ! $result->ok ) {
+			return $result;
+		}
+		$rows = $result->data['results'] ?? null;
+		$count = is_array( $rows ) && isset( $rows[0] ) && is_array( $rows[0] ) ? ( $rows[0][0] ?? null ) : null;
+		if ( ! is_int( $count ) || $count < 0 ) {
+			return AnalyticsResponse::failure( 'invalid_response' );
+		}
+		return AnalyticsResponse::success( array( 'pageviews' => $count, 'host' => $host, 'checkedAtUtc' => gmdate( 'Y-m-d H:i:s' ) ) );
+	}
+
+	private function analytics_request( #[\SensitiveParameter] Profile $profile, string $url, ?string $body = null ): AnalyticsResponse {
 		try {
-			$response = wp_safe_remote_get(
-				$url,
-				array(
+			$args = array(
 					'timeout'             => 20,
 					'redirection'         => 0,
 					'sslverify'           => true,
@@ -126,8 +152,14 @@ final class Transport {
 						'Authorization' => 'Bearer ' . $profile->bearer(),
 						'Accept'        => 'application/json',
 					),
-				)
 			);
+			if ( null !== $body ) {
+				$args['headers']['Content-Type'] = 'application/json';
+				$args['body'] = $body;
+				$response = wp_safe_remote_post( $url, $args );
+			} else {
+				$response = wp_safe_remote_get( $url, $args );
+			}
 		} catch ( \Throwable $error ) {
 			return AnalyticsResponse::failure( 'network' );
 		}
