@@ -156,3 +156,18 @@ test('invalid connection config, unsafe action and HTTP credential entry fail cl
 	assert.match(stringify(tree),/HTTPS is required/);
 	assert.match(stringify(mount('settings',{connection:{state:'saved',region:'arbitrary',projectId:'1'},connectionNotice:'unrecognized'}).tree),/Connection configuration unavailable/);
 });
+
+test('dashboard renders registered active widget and preserves old overview route',()=>{
+	const product={...webAnalytics,intent:'enabled',configuration:'configured',adminRuntime:'active',reason:'ready'};
+	const widget={id:'web-analytics:traffic',module:'web-analytics',kind:'analytics-summary',view:'analytics',label:'Web Analytics',visible:true,field:'widget_'+'a'.repeat(64)};
+	const patch={products:[product,plannedProduct],enabledCount:1,activeWorkspaces:{analytics:'Web Analytics'},widgets:[widget],analytics:{enabled:true,moduleSettingsAvailable:true,connectionState:'saved',nonce:'fixture',action:'/wp-admin/admin-ajax.php'}};
+	const s=stringify(mount('overview',patch).tree);
+	assert.match(s,/Dashboard/);assert.match(s,/Last 7 complete days/);assert.match(s,/Open Analytics/);assert.doesNotMatch(s,/Getting started/);
+	const hidden=stringify(mount('overview',{...patch,widgets:[{...widget,visible:false}]}).tree);
+	assert.match(hidden,/All dashboard widgets are hidden/);assert.doesNotMatch(hidden,/Last 7 complete days/);
+});
+test('dashboard settings show onboarding and own-user preferences',()=>{
+	const patch={activeWorkspaces:{},widgets:[],dashboardPreferences:{landing:'auto',url:'/wp-admin/admin-post.php',nonce:'dashboard-fixture'}};
+	const s=stringify(mount('settings',patch).tree);
+	assert.match(s,/Getting started/);assert.match(s,/Landing page/);assert.match(s,/Automatic · last visited product/);assert.match(s,/Save dashboard preferences/);
+});

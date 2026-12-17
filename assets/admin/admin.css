@@ -87,3 +87,6 @@
 	#wphogkit-root .hk-fieldset :is(input,select) { min-height:44px; }
 	#wphogkit-root .hk-analytics-toolbar select { min-height:44px; }
 }
+
+#wphogkit-root .hk-widget-choice { display:flex; align-items:center; gap:8px; }
+#wphogkit-root .hk-widget-choice input[type="checkbox"] { width:16px; height:16px; min-height:16px; margin:0; padding:0; }

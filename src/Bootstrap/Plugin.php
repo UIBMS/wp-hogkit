@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace WPHogKit\Bootstrap;
 
 use WPHogKit\Admin\AdminPage;
+use WPHogKit\Admin\DashboardPreferencesController;
 use WPHogKit\Admin\AppearanceController;
 use WPHogKit\Admin\AnalyticsController;
 use WPHogKit\Admin\ConnectionController;
@@ -29,6 +30,7 @@ final class Plugin {
 			return;
 		}
 		( new AnalyticsController() )->register();
+		( new DashboardPreferencesController() )->register();
 		if ( wp_doing_ajax() || self::$booted ) {
 			return;
 		}

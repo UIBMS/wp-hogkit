@@ -14,6 +14,8 @@ final class ModuleManager {
 	private array $status = array();
 	/** @var list<array{id:string,label:string,module:string}> */
 	private array $workspaces = array();
+	/** @var list<array<string,string>> */
+	private array $widgets = array();
 	private bool $booted      = false;
 
 	/**
@@ -116,6 +118,7 @@ final class ModuleManager {
 				$this->registry->instantiate( $id )->register_admin( $stage );
 				$published        = $stage->snapshot();
 				$this->workspaces = array_merge( $this->workspaces, $published );
+				$this->widgets = array_merge( $this->widgets, $stage->widgets() );
 				$this->set_runtime( $id, AdminRuntime::Active, ModuleReason::Ready );
 			} catch ( \Throwable $error ) {
 				// Do not expose raw exception messages or partially registered workspaces.
@@ -131,6 +134,11 @@ final class ModuleManager {
 	/** @return list<array<string,string>> */
 	public function products(): array {
 		return array_values( array_map( static fn( ModuleStatus $status ): array => $status->to_array(), $this->status ) );
+	}
+
+	/** @return list<array<string,string>> */
+	public function widgets(): array {
+		return $this->widgets;
 	}
 
 	public function enabled_count(): int {
