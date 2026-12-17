@@ -153,7 +153,7 @@ rejects( fn() => DashboardConfig::build( $settings, 'settings' ), 'dashboard_not
 $allowed = array( 'manage_options', Identifiers::VIEW_DASHBOARD );
 $config = DashboardConfig::build( $settings, 'settings' );
 check( 'overview' === $config['view'] && ! isset( $config['storage'] ) && ! isset( $config['links']['settings'] ) && ! isset( $config['links']['diagnostics'] ), 'View-only payload does not leak settings' );
-check( isset( $config['appearanceAction']['nonce'] ) && 21 === count( $config['products'] ), 'Own preference and safe catalog available' );
+check( isset( $config['appearanceAction']['nonce'] ) && 4 === count( $config['products'] ), 'Own preference and safe catalog available' );
 $allowed[] = Identifiers::VIEW_DIAGNOSTICS;
 check( 'diagnostics' === Navigation::resolve( 'diagnostics' ) && 'overview' === Navigation::resolve( 'settings' ), 'Independent diagnostics grant' );
 $allowed[] = Identifiers::MANAGE_SETTINGS;

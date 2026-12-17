@@ -25,8 +25,9 @@ try {
 	await Promise.all([page.waitForURL('**/wp-admin/**'), page.locator('#wp-submit').click()]);
 	await page.goto(base + '/wp-admin/admin.php?page=wp-hogkit&view=products');
 	await page.locator('#wphogkit-root .hk-product-row').first().waitFor();
-	assert.equal(await page.locator('#wphogkit-root .hk-product-row').count(),21);
-	assert.equal(await page.locator('#wphogkit-root .hk-product-row .hk-status').first().textContent(),'Planned');
+	assert.equal(await page.locator('#wphogkit-root .hk-product-row').count(),4);
+	assert.deepEqual(await page.locator('#wphogkit-root .hk-product-row h3').allTextContents(), ['Web Analytics','Heatmaps','Session Replay','Surveys']);
+	assert.equal(await page.locator('#wphogkit-root .hk-product-row .hk-status').first().textContent(),'Disabled');
 	await page.locator('#hk-appearance').selectOption('dark');
 	await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}), page.locator('#wphogkit-root button[type=submit]').click()]);
 	await page.reload();

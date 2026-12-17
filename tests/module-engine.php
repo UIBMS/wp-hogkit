@@ -56,7 +56,7 @@ function fixture( string $workspace, bool $fail = false ): ModuleInterface {
 }
 
 $catalog = Catalog::registry();
-check( 21 === count( $catalog->all() ) && 6 === count( Catalog::groups() ), 'Full catalog' );
+check( array( 'web-analytics', 'heatmaps', 'session-replay', 'surveys' ) === array_keys( $catalog->all() ) && array( 'analytics', 'behavior', 'experience' ) === array_keys( Catalog::groups() ), 'WordPress-focused catalog contains exactly the agreed products' );
 $planned = new ModuleManager( $catalog );
 $planned->boot_admin();
 $implemented = 0;

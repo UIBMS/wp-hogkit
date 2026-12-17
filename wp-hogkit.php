@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WP HogKit - Toolkit for PostHog
  * Description: Modular WordPress integration for PostHog with optional automatic Web Analytics tracking and reports.
- * Version: 0.0.13
+ * Version: 0.0.14
  * Requires at least: 6.9
  * Requires PHP: 8.3
  * Author: UIBMS
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WPHOGKIT_VERSION', '0.0.13' );
+define( 'WPHOGKIT_VERSION', '0.0.14' );
 define( 'WPHOGKIT_FILE', __FILE__ );
 
 /**

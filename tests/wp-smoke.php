@@ -27,7 +27,7 @@ hogkit_assert( false === $settings['storage']['history_enabled'] && false === $s
 hogkit_assert( false === $settings['collection_enabled'] && array() === $settings['modules'], 'Collection or module unexpectedly enabled.' );
 $manager = new \WPHogKit\Core\Module\ModuleManager( \WPHogKit\Core\Module\Catalog::registry(), \WPHogKit\Core\Storage\Settings::read()->module_intent() );
 $manager->boot_admin();
-hogkit_assert( 21 === count( $manager->products() ) && 0 === $manager->enabled_count() && array() === $manager->workspaces(), 'Unexpected product catalog/runtime state.' );
+hogkit_assert( 4 === count( $manager->products() ) && 0 === $manager->enabled_count() && array() === $manager->workspaces(), 'Unexpected product catalog/runtime state.' );
 foreach ( $manager->products() as $product ) {
 	if ( 'web-analytics' === $product['id'] ) {
 		hogkit_assert( 'installed' === $product['implementation'] && 'disabled' === $product['intent'] && 'off' === $product['collection'], 'Web Analytics must remain disabled by default.' );
