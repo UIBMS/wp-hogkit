@@ -40,7 +40,11 @@ final class FrontendTracking {
 		if ( ! is_string( $token ) || ! is_string( $host ) ) {
 			return;
 		}
-		$options = wp_json_encode( (object) TrackingPreferences::sdk_options( $preferences ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT );
+		$sdk_options = TrackingPreferences::sdk_options( $preferences );
+		if ( is_string( $tracking['host'] ?? null ) && AdvancedAnalyticsReport::enabled_for_project( $tracking['region'], $tracking['projectId'], $tracking['host'] ) ) {
+			$sdk_options['capture_performance'] = array( 'web_vitals' => true );
+		}
+		$options = wp_json_encode( (object) $sdk_options, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT );
 		if ( ! is_string( $options ) ) {
 			return;
 		}

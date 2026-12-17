@@ -12,6 +12,7 @@ namespace WPHogKit\Admin;
 
 use WPHogKit\Core\Connection\Connection;
 use WPHogKit\Analytics\TrackingPreferences;
+use WPHogKit\Analytics\AdvancedAnalyticsReport;
 use WPHogKit\Analytics\LiveReport;
 use WPHogKit\Core\Module\Catalog;
 use WPHogKit\Core\Security\PermissionPolicy;
@@ -64,6 +65,7 @@ final class DashboardConfig {
 			$config['analytics'] = array(
 				'trackingReady' => $details['trackingReady'] ?? false,
 				'liveEnabled' => LiveReport::enabled( $details ),
+				'advancedEnabled' => AdvancedAnalyticsReport::enabled( $details ),
 				'region' => $details['region'] ?? null,
 				'projectId' => $details['projectId'] ?? null,
 				'enabled'                => isset( $intent['web-analytics'] ),

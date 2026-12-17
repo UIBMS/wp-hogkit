@@ -169,14 +169,66 @@ final class Transport {
 		return AnalyticsResponse::success( $data );
 	}
 
-	private function analytics_request( #[\SensitiveParameter] Profile $profile, string $url, ?string $body = null, int $expected_status = 200, int $timeout = 20 ): AnalyticsResponse {
+	public function setup_advanced_web_analytics( #[\SensitiveParameter] Profile $profile, string $host, string $timezone ): AnalyticsResponse {
+		if ( ! AdvancedWebAnalyticsEndpoint::valid_host( $host ) || ! AdvancedWebAnalyticsEndpoint::valid_timezone( $timezone ) ) {
+			return AnalyticsResponse::failure( 'invalid_advanced_analytics_target' );
+		}
+		$query = AdvancedWebAnalyticsEndpoint::query( $host, $timezone );
+		$name  = AdvancedWebAnalyticsEndpoint::endpoint_name( $host, $timezone );
+		$url   = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/endpoints/';
+		$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . AdvancedWebAnalyticsEndpoint::VERSION );
+		if ( ! $existing->ok ) {
+			if ( 'not_found' !== $existing->error ) {
+				return $existing;
+			}
+			$body = wp_json_encode( array(
+				'name'                    => $name,
+				'description'             => 'WP HogKit: bounded, site-host-scoped aggregate Web Analytics for 1, 7, 30 and 90 complete days. No raw event export.',
+				'query'                   => array( 'kind' => 'HogQLQuery', 'query' => $query ),
+				'data_freshness_seconds'  => AdvancedWebAnalyticsEndpoint::FRESHNESS,
+				'is_materialized'         => false,
+				'is_active'               => true,
+			) );
+			if ( ! is_string( $body ) ) {
+				return AnalyticsResponse::failure( 'invalid_request' );
+			}
+			$created = $this->analytics_request( $profile, $url, $body, 201 );
+			if ( ! $created->ok ) {
+				return $created;
+			}
+			$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . AdvancedWebAnalyticsEndpoint::VERSION );
+		}
+		if ( ! $existing->ok ) {
+			return $existing;
+		}
+		$definition = $existing->data['query'] ?? null;
+		if ( ! is_array( $definition ) || 'HogQLQuery' !== ( $definition['kind'] ?? null ) || $query !== ( $definition['query'] ?? null ) ) {
+			return AnalyticsResponse::failure( 'endpoint_conflict' );
+		}
+		return $this->advanced_web_analytics_report( $profile, $host, $timezone );
+	}
+
+	public function advanced_web_analytics_report( #[\SensitiveParameter] Profile $profile, string $host, string $timezone ): AnalyticsResponse {
+		if ( ! AdvancedWebAnalyticsEndpoint::valid_host( $host ) || ! AdvancedWebAnalyticsEndpoint::valid_timezone( $timezone ) ) {
+			return AnalyticsResponse::failure( 'invalid_advanced_analytics_target' );
+		}
+		$body = wp_json_encode( array( 'limit' => AdvancedWebAnalyticsEndpoint::MAX_ROWS ) );
+		if ( ! is_string( $body ) ) {
+			return AnalyticsResponse::failure( 'invalid_request' );
+		}
+		$name = AdvancedWebAnalyticsEndpoint::endpoint_name( $host, $timezone );
+		$url  = Profile::HOSTS[ $profile->region ] . '/api/environments/' . $profile->project_id . '/endpoints/' . $name . '/run?version=' . AdvancedWebAnalyticsEndpoint::VERSION;
+		return $this->analytics_request( $profile, $url, $body, 200, 30, AdvancedWebAnalyticsEndpoint::MAX_RESPONSE );
+	}
+
+	private function analytics_request( #[\SensitiveParameter] Profile $profile, string $url, ?string $body = null, int $expected_status = 200, int $timeout = 20, int $response_limit = self::MAX_RESPONSE ): AnalyticsResponse {
 		try {
 			$args = array(
 					'timeout'             => $timeout,
 					'redirection'         => 0,
 					'sslverify'           => true,
 					'reject_unsafe_urls'  => true,
-					'limit_response_size' => self::MAX_RESPONSE,
+					'limit_response_size' => $response_limit,
 					'cookies'             => array(),
 					'user-agent'          => 'WP HogKit/' . WPHOGKIT_VERSION,
 					'headers'             => array(
@@ -214,7 +266,7 @@ final class Transport {
 		}
 		$type = wp_remote_retrieve_header( $response, 'content-type' );
 		$json = wp_remote_retrieve_body( $response );
-		if ( ! is_string( $type ) || 'application/json' !== strtolower( trim( explode( ';', $type, 2 )[0] ) ) || strlen( $json ) >= self::MAX_RESPONSE ) {
+		if ( ! is_string( $type ) || 'application/json' !== strtolower( trim( explode( ';', $type, 2 )[0] ) ) || strlen( $json ) >= $response_limit ) {
 			return AnalyticsResponse::failure( 'invalid_response' );
 		}
 		$data = json_decode( $json, true, 32 );

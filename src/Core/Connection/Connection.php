@@ -96,7 +96,7 @@ final class Connection {
 		return TrackingToken::ready( $profile->region, $profile->project_id ) ? Result::Verified : Result::VerifiedTrackingUnavailable;
 	}
 
-	/** @return array{apiHost:string,token:string}|null */
+	/** @return array{apiHost:string,token:string,region:string,projectId:string,host:?string}|null */
 	public function tracking_configuration(): ?array {
 		$record = get_option( Identifiers::CONNECTION_OPTION, null );
 		try {
@@ -108,6 +108,9 @@ final class Connection {
 		return null === $token ? null : array(
 			'apiHost' => $profile->ingestion_host(),
 			'token'   => $token,
+			'region'  => $profile->region,
+			'projectId' => $profile->project_id,
+			'host' => LiveEndpoint::host(),
 		);
 	}
 
@@ -143,6 +146,47 @@ final class Connection {
 
 	public function live_report(): AnalyticsResponse {
 		return $this->request_live_report( false );
+	}
+
+	/** Explicit setup creates one fixed, site-host-scoped aggregate Endpoint. */
+	public function setup_advanced_web_analytics(): AnalyticsResponse {
+		try {
+			$profile = Vault::open( get_option( Identifiers::CONNECTION_OPTION, null ) )['profile'];
+		} catch ( \Throwable $error ) {
+			return AnalyticsResponse::failure( 'connection_locked' );
+		}
+		$host = LiveEndpoint::host();
+		if ( null === $host ) {
+			return AnalyticsResponse::failure( 'invalid_site_host' );
+		}
+		$digest = $this->transport->web_analytics_digest( $profile, 30 );
+		if ( ! $digest->ok ) {
+			return $digest;
+		}
+		$metadata = $digest->data['metadata'] ?? null;
+		$timezone = is_array( $metadata ) && is_string( $metadata['timezone'] ?? null ) ? $metadata['timezone'] : 'UTC';
+		if ( ! AdvancedWebAnalyticsEndpoint::valid_timezone( $timezone ) ) {
+			return AnalyticsResponse::failure( 'invalid_project_timezone' );
+		}
+		$result = $this->transport->setup_advanced_web_analytics( $profile, $host, $timezone );
+		if ( ! $result->ok ) {
+			return $result;
+		}
+		return AnalyticsResponse::success( array_merge( $result->data, array( 'enabled' => true, 'timezone' => $timezone ) ) );
+	}
+
+	/** Run an already enabled aggregate Endpoint; never creates or edits it. */
+	public function advanced_web_analytics_report( string $timezone ): AnalyticsResponse {
+		try {
+			$profile = Vault::open( get_option( Identifiers::CONNECTION_OPTION, null ) )['profile'];
+		} catch ( \Throwable $error ) {
+			return AnalyticsResponse::failure( 'connection_locked' );
+		}
+		$host = LiveEndpoint::host();
+		if ( null === $host ) {
+			return AnalyticsResponse::failure( 'invalid_site_host' );
+		}
+		return $this->transport->advanced_web_analytics_report( $profile, $host, $timezone );
 	}
 
 	private function request_live_report( bool $setup ): AnalyticsResponse {

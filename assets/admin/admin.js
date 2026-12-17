@@ -136,9 +136,9 @@
 		}
 		let analytics = null;
 		if (['analytics', 'overview'].includes(current) && isRecord(raw.analytics) && typeof raw.analytics.enabled === 'boolean' &&
-			typeof raw.analytics.moduleSettingsAvailable === 'boolean' && ['saved', 'unconfigured', 'locked'].includes(raw.analytics.connectionState) && isText(raw.analytics.nonce)) {
+			typeof raw.analytics.moduleSettingsAvailable === 'boolean' && typeof raw.analytics.advancedEnabled === 'boolean' && ['saved', 'unconfigured', 'locked'].includes(raw.analytics.connectionState) && isText(raw.analytics.nonce)) {
 			const url = localUrl(raw.analytics.action);
-			if (url) analytics = { enabled: raw.analytics.enabled, moduleSettingsAvailable: raw.analytics.moduleSettingsAvailable, connectionState: raw.analytics.connectionState, action: url, nonce: raw.analytics.nonce, trackingReady: raw.analytics.trackingReady === true, liveEnabled: raw.analytics.liveEnabled === true, posthogUrl: ['eu', 'us'].includes(raw.analytics.region) && typeof raw.analytics.projectId === 'string' && /^[1-9][0-9]{0,15}$/.test(raw.analytics.projectId) ? 'https://' + raw.analytics.region + '.posthog.com/project/' + raw.analytics.projectId + '/web' : null };
+			if (url) analytics = { enabled: raw.analytics.enabled, moduleSettingsAvailable: raw.analytics.moduleSettingsAvailable, connectionState: raw.analytics.connectionState, action: url, nonce: raw.analytics.nonce, trackingReady: raw.analytics.trackingReady === true, liveEnabled: raw.analytics.liveEnabled === true, advancedEnabled: raw.analytics.advancedEnabled, posthogUrl: ['eu', 'us'].includes(raw.analytics.region) && typeof raw.analytics.projectId === 'string' && /^[1-9][0-9]{0,15}$/.test(raw.analytics.projectId) ? 'https://' + raw.analytics.region + '.posthog.com/project/' + raw.analytics.projectId + '/web' : null };
 		}
 		const activeWorkspaces = {};
 		if (isRecord(raw.activeWorkspaces)) {
@@ -308,7 +308,7 @@
 					h('input', { id: 'hk-project-id', name: 'project_id', type: 'text', defaultValue: c.projectId || '', inputMode: 'numeric', pattern: '[1-9][0-9]{0,15}', maxLength: 16, required: true }),
 					h('label', { htmlFor: 'hk-api-key' }, c.state === 'saved' ? __('New server API key', 'wp-hogkit') : __('Server API key', 'wp-hogkit')),
 					h('input', { id: 'hk-api-key', name: 'api_key', type: 'password', autoComplete: 'new-password', minLength: 16, maxLength: 512, required: true, 'aria-describedby': 'hk-api-key-help' }),
-					h('p', { id: 'hk-api-key-help' }, __('Use a personal or service-account API key limited to this project with project:read. Analytics reports also require web_analytics:read. HogKit uses this private server key for reports and to retrieve your public tracking token automatically. Do not enter the public phc_ token here. The server key is stored encrypted and never sent to visitors.', 'wp-hogkit')),
+					h('p', { id: 'hk-api-key-help' }, __('Use a personal or service-account API key limited to this project with project:read. Standard Analytics reports also require web_analytics:read. Optional detailed reports require endpoint:read and endpoint:write for initial setup; endpoint:read is enough afterward. HogKit uses this private server key for reports and to retrieve your public tracking token automatically. Do not enter the public phc_ token here. The server key is stored encrypted and never sent to visitors.', 'wp-hogkit')),
 					h('button', { type: 'submit', className: 'hk-button hk-primary', disabled: !enabled }, c.state === 'saved' ? __('Verify & replace connection', 'wp-hogkit') : __('Verify & save connection', 'wp-hogkit'))
 				)
 			),
@@ -444,6 +444,8 @@
 		module_disabled: __('Enable Web Analytics from Products to load reports.', 'wp-hogkit'),
 		settings_unavailable: __('WP HogKit settings are unavailable. Reload the page or review Diagnostics.', 'wp-hogkit'),
 		invalid_range: __('Choose one of the available reporting periods.', 'wp-hogkit'),
+		advanced_disabled: __('Enable detailed reports before requesting these breakdowns.', 'wp-hogkit'),
+		invalid_project_timezone: __('HogKit could not read a supported time zone from the PostHog project.', 'wp-hogkit'),
 		network: __('The request could not reach PostHog. Check server HTTPS access and try again.', 'wp-hogkit'),
 		default: __('The analytics report could not be loaded. Check the connection and try again.', 'wp-hogkit')
 	};
@@ -478,6 +480,22 @@
 			Array.isArray(report.topPages) && report.topPages.every(item => isRecord(item) && typeof item.host === 'string' && isText(item.path) && safeInteger(item.visitors)) &&
 			Array.isArray(report.topSources) && report.topSources.every(item => isRecord(item) && isText(item.name) && safeInteger(item.visitors)) &&
 			Array.isArray(report.goals) && report.goals.every(item => isRecord(item) && isText(item.name) && safeInteger(item.conversions));
+	}
+	const reportRanges = ['1', '7', '30', '90'];
+	const reportDimensions = ['pages', 'channels', 'referrers', 'utm_sources', 'utm_mediums', 'utm_campaigns', 'entry_pages', 'exit_pages', 'countries', 'regions', 'cities', 'device_types', 'browsers', 'operating_systems', 'outbound_domains'];
+	function validRangeMetrics(value) {
+		return isRecord(value) && reportRanges.every(key => isRecord(value[key]) && ['visitors', 'pageviews', 'sessions'].every(metric => safeInteger(value[key][metric])));
+	}
+	function validRangeVitals(value) {
+		return isRecord(value) && reportRanges.every(key => isRecord(value[key]) &&
+			(value[key].p75 === null || (typeof value[key].p75 === 'number' && Number.isFinite(value[key].p75) && value[key].p75 >= 0)) && safeInteger(value[key].samples));
+	}
+	function validAdvanced(report) {
+		return isRecord(report) && isText(report.timezone) && isText(report.generatedAtUtc) && typeof report.cached === 'boolean' &&
+			Array.isArray(report.dailyTrend) && report.dailyTrend.length <= 90 && report.dailyTrend.every(item => isRecord(item) && /^\d{4}-\d{2}-\d{2}$/.test(item.date) && ['visitors', 'pageviews', 'sessions'].every(key => safeInteger(item[key]))) &&
+			Array.isArray(report.activeHours) && report.activeHours.length <= 168 && report.activeHours.every(item => isRecord(item) && safeInteger(item.weekday) && item.weekday >= 1 && item.weekday <= 7 && safeInteger(item.hour) && item.hour < 24 && validRangeMetrics(item.ranges)) &&
+			isRecord(report.breakdowns) && reportDimensions.every(key => Array.isArray(report.breakdowns[key]) && report.breakdowns[key].length <= 20 && report.breakdowns[key].every(item => isRecord(item) && isText(item.name) && validRangeMetrics(item.ranges))) &&
+			isRecord(report.webVitals) && ['lcp', 'inp', 'cls', 'fcp'].every(key => Array.isArray(report.webVitals[key]) && report.webVitals[key].length <= 20 && report.webVitals[key].every(item => isRecord(item) && isText(item.path) && validRangeVitals(item.ranges)));
 	}
 	function formatMetricValue(key, value) {
 		if (!validMetric(key, value)) return '—';
@@ -543,12 +561,27 @@
 	function AnalyticsPage() {
 		const analytics = config.analytics;
 		const [days, setDays] = useState('30');
+		const [tab, setTab] = useState('overview');
 		const [report, setReport] = useState(null);
 		const [error, setError] = useState('');
 		const [loading, setLoading] = useState(true);
+		const [advancedEnabled, setAdvancedEnabled] = useState(analytics?.advancedEnabled === true);
+		const [advancedReport, setAdvancedReport] = useState(null);
+		const [advancedError, setAdvancedError] = useState('');
+		const [advancedLoading, setAdvancedLoading] = useState(false);
+		const [advancedBusy, setAdvancedBusy] = useState(false);
+		const [trendMetric, setTrendMetric] = useState('pageviews');
+		const [vitalsMetric, setVitalsMetric] = useState('lcp');
 		const [verification, setVerification] = useState(null);
 		const [verifying, setVerifying] = useState(false);
 		const [verifyError, setVerifyError] = useState('');
+		const advancedErrors = {
+			forbidden: __('Detailed reports require endpoint:read and endpoint:write the first time HogKit sets them up. Add both scopes to the saved PostHog API key, then replace it in Settings. Standard reports still work without these scopes.', 'wp-hogkit'),
+			endpoint_conflict: __('A HogKit-named PostHog Endpoint already exists with a different query. HogKit will not overwrite it. Review or remove that Endpoint in PostHog, then enable detailed reports again.', 'wp-hogkit'),
+			not_found: __('The saved HogKit Endpoint is missing. Disable and enable detailed reports to recreate it.', 'wp-hogkit'),
+			invalid_project_timezone: __('HogKit could not read a supported time zone from the PostHog project.', 'wp-hogkit')
+		};
+		const advancedRequest = (operation, signal) => requestAnalytics(analytics, { operation }, signal, advancedErrors);
 		async function verifyTracking() {
 			if (verifying || !analytics?.trackingReady) return;
 			setVerifying(true); setVerifyError(''); setVerification(null);
@@ -579,6 +612,41 @@
 			});
 			return () => controller.abort();
 		}, [analytics, days]);
+		useEffect(() => {
+			if (!analytics || !analytics.moduleSettingsAvailable || !analytics.enabled || analytics.connectionState !== 'saved' || !advancedEnabled) {
+				setAdvancedReport(null);
+				setAdvancedError('');
+				return;
+			}
+			const controller = new window.AbortController();
+			setAdvancedLoading(true);
+			setAdvancedReport(null);
+			setAdvancedError('');
+			advancedRequest('advanced_report', controller.signal).then(result => {
+				if (!validAdvanced(result)) throw new Error(analyticsErrors.invalid_response);
+				if (!controller.signal.aborted) setAdvancedReport(result);
+			}).catch(reason => {
+				if (!controller.signal.aborted) setAdvancedError(reason instanceof Error && isText(reason.message) ? reason.message : analyticsErrors.default);
+			}).finally(() => {
+				if (!controller.signal.aborted) setAdvancedLoading(false);
+			});
+			return () => controller.abort();
+		}, [analytics, advancedEnabled]);
+		async function changeAdvancedEnabled() {
+			if (advancedBusy) return;
+			setAdvancedBusy(true);
+			setAdvancedError('');
+			try {
+				const result = await advancedRequest(advancedEnabled ? 'advanced_disable' : 'advanced_enable');
+				if (typeof result.enabled !== 'boolean') throw new Error(analyticsErrors.invalid_response);
+				setAdvancedEnabled(result.enabled);
+				setAdvancedReport(null);
+			} catch (reason) {
+				setAdvancedError(reason instanceof Error && isText(reason.message) ? reason.message : analyticsErrors.default);
+			} finally {
+				setAdvancedBusy(false);
+			}
+		}
 		if (!analytics) return h('div', null, pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')), h('p', { role: 'status' }, __('Analytics configuration unavailable.', 'wp-hogkit')));
 		if (!analytics.moduleSettingsAvailable) return h('div', null, pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')), h('p', { className: 'hk-feedback', role: 'alert' }, __('Product settings could not be read. No report was requested.', 'wp-hogkit')));
 		if (!analytics.enabled) return h('div', null,
@@ -629,6 +697,110 @@
 				);
 			}))
 			: h('p', { className: 'hk-muted' }, __('No data is available for this section in the selected period.', 'wp-hogkit')));
+		const detailedSection = (title, dimension, countLabel = __('visitors', 'wp-hogkit')) => {
+			const rows = (advancedReport?.breakdowns?.[dimension] || [])
+				.map(item => ({ name: item.name, metrics: item.ranges?.[days] }))
+				.filter(item => item.metrics && (item.metrics.visitors > 0 || item.metrics.pageviews > 0))
+				.sort((a, b) => b.metrics.visitors - a.metrics.visitors || b.metrics.pageviews - a.metrics.pageviews)
+				.slice(0, 10);
+			return section(title, advancedLoading
+				? h('p', { className: 'hk-muted', role: 'status' }, __('Loading detailed analytics…', 'wp-hogkit'))
+				: rows.length
+				? h('ul', { className: 'hk-analytics-list' }, rows.map((item, index) => h('li', { className: 'hk-analytics-row', key: dimension + '-' + index },
+					h('span', { className: 'hk-analytics-name' }, item.name),
+					h('span', { className: 'hk-analytics-value' }, item.metrics.visitors.toLocaleString() + ' ' + countLabel + ' · ' + item.metrics.pageviews.toLocaleString() + ' ' + (dimension === 'outbound_domains' ? __('clicks', 'wp-hogkit') : __('views', 'wp-hogkit')))
+				)))
+				: h('p', { className: 'hk-muted' }, __('No data is available for this section in the selected period.', 'wp-hogkit')));
+		};
+		const dayNames = [__('Monday', 'wp-hogkit'), __('Tuesday', 'wp-hogkit'), __('Wednesday', 'wp-hogkit'), __('Thursday', 'wp-hogkit'), __('Friday', 'wp-hogkit'), __('Saturday', 'wp-hogkit'), __('Sunday', 'wp-hogkit')];
+		const selectedTrend = (advancedReport?.dailyTrend || [])
+			.filter(item => (!isText(report?.range?.startDate) || item.date >= report.range.startDate) && (!isText(report?.range?.endDate) || item.date <= report.range.endDate))
+			.slice(-Number(days));
+		const trendMaximum = Math.max(1, ...selectedTrend.map(item => item[trendMetric]));
+		const trendName = ({ pageviews: __('Pageviews', 'wp-hogkit'), visitors: __('Unique visitors', 'wp-hogkit'), sessions: __('Sessions', 'wp-hogkit') })[trendMetric];
+		const trendSection = section(__('Daily traffic trend', 'wp-hogkit'), advancedReport && selectedTrend.length
+			? h('div', { className: 'hk-stack' },
+				h('div', { className: 'hk-analytics-toolbar' },
+					h('label', { htmlFor: 'hk-trend-metric' }, __('Measure', 'wp-hogkit')),
+					h('select', { id: 'hk-trend-metric', value: trendMetric, onChange: event => setTrendMetric(event.target.value) },
+						h('option', { value: 'pageviews' }, __('Pageviews', 'wp-hogkit')),
+						h('option', { value: 'visitors' }, __('Unique visitors', 'wp-hogkit')),
+						h('option', { value: 'sessions' }, __('Sessions', 'wp-hogkit'))
+					),
+					h('span', { className: 'hk-muted' }, trendName + ': ' + selectedTrend.reduce((sum, item) => sum + item[trendMetric], 0).toLocaleString())
+				),
+				h('div', { className: 'hk-trend-chart', role: 'img', 'aria-label': trendName + ' by day' }, selectedTrend.map(item => h('span', {
+					key: item.date,
+					className: 'hk-trend-bar',
+					style: { height: Math.max(2, (item[trendMetric] / trendMaximum) * 100) + '%' },
+					title: item.date + ': ' + item[trendMetric].toLocaleString() + ' ' + trendName.toLowerCase()
+				}))),
+				h('div', { className: 'hk-chart-caption' }, h('span', null, selectedTrend[0].date), h('span', null, selectedTrend[selectedTrend.length - 1].date))
+			)
+			: advancedLoading ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading detailed traffic…', 'wp-hogkit'))
+				: h('p', { className: 'hk-muted' }, __('Enable detailed reports to load daily trends and breakdowns.', 'wp-hogkit')));
+		const activeHourData = new Map((advancedReport?.activeHours || []).map(item => [item.weekday + ':' + item.hour, item.ranges?.[days]?.pageviews || 0]));
+		const activeHourMaximum = Math.max(1, ...activeHourData.values());
+		const heatmap = h('div', { className: 'hk-heatmap-scroll' }, h('div', { className: 'hk-heatmap' }, dayNames.map((day, dayIndex) => h('div', { className: 'hk-heatmap-row', key: day },
+			h('span', { className: 'hk-heatmap-day' }, day),
+			Array.from({ length: 24 }, (_, hour) => {
+				const count = activeHourData.get((dayIndex + 1) + ':' + hour) || 0;
+				const level = count === 0 ? 0 : Math.min(4, Math.ceil((count / activeHourMaximum) * 4));
+				return h('span', { key: hour, className: 'hk-heat-cell level-' + level, title: day + ' ' + String(hour).padStart(2, '0') + ':00 · ' + count.toLocaleString() + ' pageviews', 'aria-label': day + ' ' + String(hour).padStart(2, '0') + ':00: ' + count.toLocaleString() + ' pageviews' });
+			})
+		))));
+		const activeSection = section(__('Active hours', 'wp-hogkit'), advancedReport
+			? h('div', { className: 'hk-stack' },
+				h('p', { className: 'hk-muted' }, __('Pageviews by weekday and hour in the PostHog project time zone.', 'wp-hogkit')),
+				heatmap,
+				h('div', { className: 'hk-heatmap-hours', 'aria-hidden': 'true' }, h('span', null, '00'), h('span', null, '06'), h('span', null, '12'), h('span', null, '18'), h('span', null, '23'))
+			)
+			: advancedLoading ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading detailed analytics…', 'wp-hogkit'))
+				: h('p', { className: 'hk-muted' }, __('Enable detailed reports to see activity by weekday and hour.', 'wp-hogkit')));
+		const vitalLimits = { lcp: [2500, 4000], inp: [200, 500], cls: [0.1, 0.25], fcp: [1800, 3000] };
+		const vitalRows = advancedReport?.webVitals?.[vitalsMetric] || [];
+		const vitalStatus = value => {
+			if (value === null) return __('No samples', 'wp-hogkit');
+			const [good, poor] = vitalLimits[vitalsMetric];
+			return value <= good ? __('Good', 'wp-hogkit') : value <= poor ? __('Needs improvement', 'wp-hogkit') : __('Poor', 'wp-hogkit');
+		};
+		const vitalValue = value => value === null ? '—' : vitalsMetric === 'cls' ? value.toFixed(3) : Math.round(value).toLocaleString() + ' ms';
+		const performanceSection = section(__('Core Web Vitals', 'wp-hogkit'), advancedReport
+			? h('div', { className: 'hk-stack' },
+				h('p', { className: 'hk-muted' }, __('PostHog p75 by page. LCP, INP and FCP use milliseconds; CLS is a score. Percentiles with low sample counts are preliminary.', 'wp-hogkit')),
+				h('div', { className: 'hk-analytics-toolbar' }, h('label', { htmlFor: 'hk-vitals-metric' }, __('Metric', 'wp-hogkit')),
+					h('select', { id: 'hk-vitals-metric', value: vitalsMetric, onChange: event => setVitalsMetric(event.target.value) },
+						h('option', { value: 'lcp' }, 'LCP'), h('option', { value: 'inp' }, 'INP'), h('option', { value: 'cls' }, 'CLS'), h('option', { value: 'fcp' }, 'FCP'))),
+				vitalRows.length ? h('div', { className: 'hk-vitals-list' }, vitalRows.map((item, index) => {
+					const value = item.ranges?.[days];
+					return h('div', { className: 'hk-vitals-row', key: vitalsMetric + '-' + index },
+						h('span', { className: 'hk-analytics-name' }, item.path),
+						h('span', { className: 'hk-vitals-value' }, vitalValue(value?.p75)),
+						h('span', { className: 'hk-vitals-status' }, vitalStatus(value?.p75)),
+						h('span', { className: 'hk-muted' }, (value?.samples ?? 0).toLocaleString() + ' ' + __('samples', 'wp-hogkit'))
+					);
+				})) : h('p', { className: 'hk-muted' }, __('No Web Vitals samples are available for this metric and period yet.', 'wp-hogkit')),
+				h('p', { className: 'hk-muted' }, __('HogKit configures web-vitals capture for eligible public visits. Also enable Web Vitals autocapture in your PostHog project settings. Data begins after both settings are active; it is not backfilled.', 'wp-hogkit'))
+			)
+			: advancedLoading ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading detailed analytics…', 'wp-hogkit'))
+				: h('p', { className: 'hk-muted' }, __('Enable detailed reports to see Core Web Vitals by page.', 'wp-hogkit')));
+		const timezoneMismatch = advancedReport && isText(report?.range?.timezone) && advancedReport.timezone !== report.range.timezone;
+		const detailError = advancedError ? h('p', { className: 'hk-feedback', role: 'alert' }, advancedError) : null;
+		const enablePanel = section(advancedEnabled ? __('Detailed reports are enabled', 'wp-hogkit') : __('Unlock detailed Web Analytics', 'wp-hogkit'), h('div', { className: 'hk-stack' },
+			h('p', { className: 'hk-muted' }, advancedEnabled
+				? __('HogKit reads one site-specific aggregate Endpoint and caches the result locally for five minutes. Disable to stop reads; the saved Endpoint remains in PostHog.', 'wp-hogkit')
+				: __('Enable daily trends, acquisition channels and campaigns, page paths, geography, devices, active hours and Core Web Vitals. Setup creates or reuses one site-specific aggregate Endpoint in PostHog. It needs endpoint:read and endpoint:write for initial setup; HogKit does not overwrite or delete an existing Endpoint. Enable Web Vitals autocapture in PostHog project settings to receive vitals. Detailed aggregates may include internal and test visits recorded for this hostname.', 'wp-hogkit')),
+			detailError,
+			h('div', { className: 'hk-analytics-toolbar' },
+				h('button', { type: 'button', className: advancedEnabled ? 'hk-button' : 'hk-button hk-primary', disabled: advancedBusy, onClick: changeAdvancedEnabled }, advancedBusy ? __('Working…', 'wp-hogkit') : advancedEnabled ? __('Disable detailed reports', 'wp-hogkit') : __('Enable detailed reports', 'wp-hogkit')),
+				advancedEnabled ? h('span', { className: 'hk-muted' }, __('PostHog time zone', 'wp-hogkit') + ': ' + (advancedReport?.timezone || report?.range?.timezone || '—')) : null
+			),
+			timezoneMismatch ? h('p', { className: 'hk-feedback', role: 'status' }, __('The PostHog project time zone changed after setup. Disable and enable detailed reports to rebuild the Endpoint for the new time zone.', 'wp-hogkit')) : null,
+			advancedLoading ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading detailed analytics…', 'wp-hogkit')) : null
+		));
+		const tabs = [
+			['overview', __('Overview', 'wp-hogkit')], ['content', __('Content', 'wp-hogkit')], ['acquisition', __('Acquisition', 'wp-hogkit')], ['audience', __('Audience', 'wp-hogkit')], ['performance', __('Performance', 'wp-hogkit')]
+		];
 		return h('div', null,
 			pageTitle(views.analytics, __('Website traffic reports from your PostHog project.', 'wp-hogkit')),
 			section(__('Traffic overview', 'wp-hogkit'), h('div', { className: 'hk-stack' },
@@ -648,8 +820,12 @@
 				report?.notes?.length ? h('details', { className: 'hk-muted' }, h('summary', null, __('Report information', 'wp-hogkit')), h('ul', { className: 'hk-analytics-notes' }, report.notes.map((note, index) => h('li', { key: 'note-' + index }, note)))) : null,
 				metrics ? h('div', { className: 'hk-metric-grid' }, metricCards) : null
 			)),
-			h(TodayReport, { analytics }),
-			section(__('Tracking verification', 'wp-hogkit'), h('div', { className: 'hk-stack' },
+			h('nav', { className: 'hk-analytics-tabs', 'aria-label': __('Analytics sections', 'wp-hogkit') }, tabs.map(([key, label]) => h('button', { key, type: 'button', className: tab === key ? 'is-active' : '', 'aria-current': tab === key ? 'page' : undefined, onClick: () => setTab(key) }, label))),
+			tab === 'overview' ? h('div', { className: 'hk-stack' },
+				trendSection,
+				enablePanel,
+				h(TodayReport, { analytics }),
+				section(__('Tracking verification', 'wp-hogkit'), h('div', { className: 'hk-stack' },
 				status(__('Tracker configuration', 'wp-hogkit'), analytics.trackingReady ? __('Ready', 'wp-hogkit') : __('Missing public tracking token', 'wp-hogkit')),
 				h('p', { className: 'hk-muted' }, __('Visit several public pages and navigate away, then verify recorded events for this hostname over the past 24 hours. A configured tracker alone does not confirm ingestion.', 'wp-hogkit')),
 				h('div', { className: 'hk-analytics-toolbar' }, h('button', { type: 'button', className: 'hk-button', disabled: verifying || !analytics.trackingReady, onClick: verifyTracking }, verifying ? __('Checking…', 'wp-hogkit') : __('Verify tracking', 'wp-hogkit')), analytics.posthogUrl ? h('a', { href: analytics.posthogUrl, target: '_blank', rel: 'noopener noreferrer' }, __('View today in PostHog', 'wp-hogkit')) : null),
@@ -660,12 +836,16 @@
 					status(__('Sessions with pageviews', 'wp-hogkit'), verification.sessions.toLocaleString()),
 					verification.pageviews > 0 && verification.pageleaves === 0 ? h('p', { className: 'hk-muted' }, __('Pageviews are arriving, but no page leaves have been recorded yet. Navigate to another page and check again after ingestion.', 'wp-hogkit')) : null
 				) : null
-			)),
-			report ? h('div', { className: 'hk-analytics-detail-grid' },
-				listSection(__('Top pages', 'wp-hogkit'), report.topPages, 'page', 'visitors', __('visitors', 'wp-hogkit')),
-				listSection(__('Top traffic sources', 'wp-hogkit'), report.topSources, 'name', 'visitors', __('visitors', 'wp-hogkit')),
-				listSection(__('Conversion goals', 'wp-hogkit'), report.goals, 'name', 'conversions', __('conversions', 'wp-hogkit'))
-			) : null
+				)),
+				report ? h('div', { className: 'hk-analytics-detail-grid' },
+					listSection(__('Top pages', 'wp-hogkit'), report.topPages, 'page', 'visitors', __('visitors', 'wp-hogkit')),
+					listSection(__('Top traffic sources', 'wp-hogkit'), report.topSources, 'name', 'visitors', __('visitors', 'wp-hogkit')),
+					listSection(__('Conversion goals', 'wp-hogkit'), report.goals, 'name', 'conversions', __('conversions', 'wp-hogkit'))
+				) : null
+			) : tab === 'content' ? advancedEnabled ? h('div', { className: 'hk-stack' }, detailError, detailedSection(__('Top pages', 'wp-hogkit'), 'pages'), detailedSection(__('Entry pages', 'wp-hogkit'), 'entry_pages', __('visitors', 'wp-hogkit')), detailedSection(__('Exit pages', 'wp-hogkit'), 'exit_pages', __('visitors', 'wp-hogkit')), detailedSection(__('Outbound destinations', 'wp-hogkit'), 'outbound_domains')) : enablePanel
+			: tab === 'acquisition' ? advancedEnabled ? h('div', { className: 'hk-analytics-detail-grid' }, detailError, detailedSection(__('Traffic channels', 'wp-hogkit'), 'channels'), detailedSection(__('Referring domains', 'wp-hogkit'), 'referrers'), detailedSection(__('UTM sources', 'wp-hogkit'), 'utm_sources'), detailedSection(__('UTM mediums', 'wp-hogkit'), 'utm_mediums'), detailedSection(__('UTM campaigns', 'wp-hogkit'), 'utm_campaigns')) : enablePanel
+			: tab === 'audience' ? advancedEnabled ? h('div', { className: 'hk-stack' }, detailError, h('div', { className: 'hk-analytics-detail-grid' }, detailedSection(__('Countries', 'wp-hogkit'), 'countries'), detailedSection(__('Regions', 'wp-hogkit'), 'regions'), detailedSection(__('Cities', 'wp-hogkit'), 'cities'), detailedSection(__('Device types', 'wp-hogkit'), 'device_types'), detailedSection(__('Browsers', 'wp-hogkit'), 'browsers'), detailedSection(__('Operating systems', 'wp-hogkit'), 'operating_systems')), activeSection, h('p', { className: 'hk-muted' }, __('If geography is empty, check that PostHog GeoIP processing is enabled for this project.', 'wp-hogkit'))) : enablePanel
+			: advancedEnabled ? h('div', { className: 'hk-stack' }, detailError, performanceSection) : enablePanel
 		);
 	}
 	function App() {

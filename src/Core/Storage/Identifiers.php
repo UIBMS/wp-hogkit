@@ -18,6 +18,7 @@ final class Identifiers {
 	public const MODULES_OPTION    = 'wphogkit_module_intent';
 	public const TRACKING_PREFERENCES_OPTION = 'wphogkit_tracking_preferences';
 	public const LIVE_REPORT_OPTION = 'wphogkit_live_report';
+	public const ADVANCED_ANALYTICS_OPTION = 'wphogkit_advanced_analytics';
 	public const CACHE_OPTION      = 'wphogkit_analytics_cache';
 	public const LEGACY_SCHEMA     = 1;
 	public const PREVIOUS_SCHEMA   = 2;

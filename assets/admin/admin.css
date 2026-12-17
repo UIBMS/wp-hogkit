@@ -90,3 +90,30 @@
 
 #wphogkit-root .hk-widget-choice { display:flex; align-items:center; gap:8px; }
 #wphogkit-root .hk-widget-choice input[type="checkbox"] { width:16px; height:16px; min-height:16px; margin:0; padding:0; }
+#wphogkit-root .hk-analytics-tabs { display:flex; gap:18px; overflow-x:auto; margin:12px 0 16px; border-bottom:1px solid var(--hk-border); }
+#wphogkit-root .hk-analytics-tabs button { flex:0 0 auto; min-height:40px; padding:7px 3px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--hk-muted); font:inherit; font-weight:600; cursor:pointer; }
+#wphogkit-root .hk-analytics-tabs button.is-active { color:var(--hk-accent); border-bottom-color:var(--hk-accent); }
+#wphogkit-root .hk-trend-chart { display:flex; align-items:flex-end; gap:2px; min-height:190px; overflow-x:auto; padding:12px 4px 2px; border-bottom:1px solid var(--hk-border); }
+#wphogkit-root .hk-trend-bar { flex:1 0 4px; max-width:18px; min-height:2px; border-radius:3px 3px 0 0; background:var(--hk-accent); }
+#wphogkit-root .hk-chart-caption, #wphogkit-root .hk-heatmap-hours { display:flex; justify-content:space-between; color:var(--hk-muted); font-size:12px; }
+#wphogkit-root .hk-heatmap-scroll { overflow-x:auto; }
+#wphogkit-root .hk-heatmap { display:grid; gap:5px; min-width:820px; }
+#wphogkit-root .hk-heatmap-row { display:grid; grid-template-columns:90px repeat(24,minmax(8px,1fr)); align-items:center; gap:4px; }
+#wphogkit-root .hk-heatmap-day { color:var(--hk-muted); font-size:12px; }
+#wphogkit-root .hk-heat-cell { display:block; aspect-ratio:1; min-height:8px; border-radius:2px; background:var(--hk-accent); }
+#wphogkit-root .hk-heat-cell.level-0 { background:var(--hk-alt); border:1px solid var(--hk-border); }
+#wphogkit-root .hk-heat-cell.level-1 { opacity:.25; }
+#wphogkit-root .hk-heat-cell.level-2 { opacity:.45; }
+#wphogkit-root .hk-heat-cell.level-3 { opacity:.7; }
+#wphogkit-root .hk-heat-cell.level-4 { opacity:1; }
+#wphogkit-root .hk-heatmap-hours { margin-left:94px; padding-inline:1px; }
+#wphogkit-root .hk-vitals-list { display:grid; gap:0; }
+#wphogkit-root .hk-vitals-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; align-items:center; gap:12px; padding:9px 0; border-bottom:1px solid var(--hk-border); }
+#wphogkit-root .hk-vitals-value { color:var(--hk-text); font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+#wphogkit-root .hk-vitals-status { padding:2px 7px; border:1px solid var(--hk-border); border-radius:4px; background:var(--hk-alt); color:var(--hk-muted); font-size:12px; white-space:nowrap; }
+@media (max-width:782px) {
+	#wphogkit-root .hk-analytics-tabs { gap:14px; }
+	#wphogkit-root .hk-analytics-tabs button { min-height:44px; }
+	#wphogkit-root .hk-vitals-row { grid-template-columns:minmax(0,1fr) auto; }
+	#wphogkit-root .hk-vitals-row .hk-muted { grid-column:2; text-align:right; }
+}
