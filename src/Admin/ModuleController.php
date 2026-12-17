@@ -20,7 +20,8 @@ final class ModuleController {
 
 	public function handle(): void {
 		PostRequest::guard( PermissionPolicy::can_manage_settings(), self::ACTION );
-		if ( 'web-analytics' !== PostRequest::field( 'module_id' ) ) {
+		$id = PostRequest::field( 'module_id' );
+		if ( ! in_array( $id, array( 'web-analytics', 'heatmaps' ), true ) ) {
 			wp_die( esc_html__( 'Unknown WP HogKit product.', 'wp-hogkit' ), '', array( 'response' => 400 ) );
 		}
 		$operation = PostRequest::field( 'operation' );
@@ -28,7 +29,7 @@ final class ModuleController {
 			wp_die( esc_html__( 'Invalid product action.', 'wp-hogkit' ), '', array( 'response' => 400 ) );
 		}
 		try {
-			$saved = ModuleSettings::set_web_analytics( 'enable' === $operation );
+			$saved = ModuleSettings::set( $id, 'enable' === $operation );
 		} catch ( \Throwable $error ) {
 			$saved = false;
 		}

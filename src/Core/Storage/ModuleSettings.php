@@ -12,15 +12,32 @@ final class ModuleSettings {
 	/** @return array<string,true> */
 	public static function read(): array {
 		$value = get_option( Identifiers::MODULES_OPTION, array() );
-		if ( ! is_array( $value ) || array_diff_key( $value, array( 'web-analytics' => true ) ) || ( array_key_exists( 'web-analytics', $value ) && true !== $value['web-analytics'] ) ) {
+		if ( ! is_array( $value ) || array_diff_key( $value, array( 'web-analytics' => true, 'heatmaps' => true ) ) ) {
 			throw new \RuntimeException( 'invalid_module_settings' );
+		}
+		foreach ( $value as $flag ) {
+			if ( true !== $flag ) {
+				throw new \RuntimeException( 'invalid_module_settings' );
+			}
 		}
 		return $value;
 	}
 
 	public static function set_web_analytics( bool $enabled ): bool {
+		return self::set( 'web-analytics', $enabled );
+	}
+
+	public static function set( string $id, bool $enabled ): bool {
+		if ( ! in_array( $id, array( 'web-analytics', 'heatmaps' ), true ) ) {
+			return false;
+		}
 		$current = self::read();
-		$next    = $enabled ? array( 'web-analytics' => true ) : array();
+		$next = $current;
+		if ( $enabled ) {
+			$next[ $id ] = true;
+		} else {
+			unset( $next[ $id ] );
+		}
 		if ( $current === $next ) {
 			return true;
 		}

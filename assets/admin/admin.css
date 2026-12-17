@@ -181,3 +181,7 @@
 	#wphogkit-root .hk-vitals-row { grid-template-columns:minmax(0,1fr) auto; gap:6px 10px; }
 	#wphogkit-root .hk-vitals-row .hk-muted { grid-column:2; grid-row:2; text-align:right; }
 }
+
+/* Heatmaps: native viewer launch and safe local page selection. */
+#wphogkit-root .hk-heatmap-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+#wphogkit-root .hk-heatmap-url { width:100%; max-width:680px; padding:8px 10px; min-height:36px; border:1px solid var(--hk-control-border); border-radius:5px; background:var(--hk-surface); color:var(--hk-text); }
