@@ -1,0 +1,61 @@
+name: Deploy WP HogKit 0.0.21 to btcy.eu
+
+on:
+  push:
+    branches:
+      - deploy/btcy-wp-hogkit-0.0.21
+    paths:
+      - '.github/workflows/deploy-btcy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Use only the WordPress administrator login; verify installed plugin version.
+
+# Authorized demo update only; preserve existing activation and settings.
+
+concurrency:
+  group: wp-hogkit-btcy-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/deploy/btcy-wp-hogkit-0.0.21'
+    runs-on: ubuntu-latest
+    environment: 'btcy.eu Site Access'
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the deployment source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build and verify the 0.0.21 package
+        shell: bash
+        run: |
+          python3 scripts/package.py --output "$RUNNER_TEMP/wp-hogkit-0.0.21.zip"
+          printf '%s  %s\n' 446e8b1d01704aa776f356ee09b1863893ae8c4a4815566b875d72fdd274426d "$RUNNER_TEMP/wp-hogkit-0.0.21.zip" | sha256sum --check --status
+          echo "Package integrity: PASS"
+
+      - name: Check WordPress credentials (presence only)
+        shell: bash
+        env:
+          SITE_PRESENT: ${{ vars.WP_SITE != '' }}
+          USER_PRESENT: ${{ secrets.WP_USERNAME != '' }}
+          ADMIN_PRESENT: ${{ secrets.WP_ADMIN_PASSWORD != '' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          for name, value in (("WP_SITE", "SITE_PRESENT"), ("WP_USERNAME", "USER_PRESENT"), ("WP_ADMIN_PASSWORD", "ADMIN_PRESENT")):
+              print(f"{name}: " + ("available" if os.environ.get(value) == "true" else "not available"))
+          PY
+
+      - name: Upload and verify WP HogKit through WordPress administration
+        shell: bash
+        env:
+          WP_SITE_URL: ${{ vars.WP_SITE || 'https://btcy.eu' }}
+          WP_USERNAME: ${{ secrets.WP_USERNAME }}
+          WP_ADMIN_PASSWORD: ${{ secrets.WP_ADMIN_PASSWORD }}
+          HOGKIT_ZIP: ${{ runner.temp }}/wp-hogkit-0.0.21.zip
+        run: python3 .github/scripts/deploy_btcy_wordpress.py
