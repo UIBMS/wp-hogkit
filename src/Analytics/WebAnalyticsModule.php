@@ -14,5 +14,6 @@ use WPHogKit\Core\Module\ModuleInterface;
 final class WebAnalyticsModule implements ModuleInterface {
 	public function register_admin( ModuleAdminRegistry $registry ): void {
 		$registry->add_workspace( 'web-analytics', __( 'Web Analytics', 'wp-hogkit' ) );
+		$registry->add_widget( 'traffic', __( 'Web Analytics', 'wp-hogkit' ), 'web-analytics', 'analytics-summary' );
 	}
 }
