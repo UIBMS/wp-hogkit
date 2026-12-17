@@ -56,7 +56,7 @@ final class TrackingPreferences {
 		return true === apply_filters( 'wphogkit_allow_tracking', true );
 	}
 
-	/** @param array{version:int,audience:string,storage:string,profiles:string} $preferences @return array<string,string> */
+	/** @param array{version:int,audience:string,storage:string,profiles:string} $preferences @return array<string,mixed> */
 	public static function sdk_options( array $preferences ): array {
 		$options = array();
 		if ( 'cookieless' === $preferences['storage'] ) {

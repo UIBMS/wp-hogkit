@@ -1,6 +1,6 @@
 <?php
 /**
- * Narrow, read-only PostHog transport. No arbitrary URLs, requests or redirects.
+ * Narrow PostHog transport. Fixed reads and explicitly requested endpoint creation.
  *
  * @package WPHogKit
  */
@@ -16,48 +16,21 @@ final class Transport {
 		// The official project-scoped retention read needs project:read. It avoids
 		// retrieving full project settings, which may contain additional secrets.
 		$url = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/events_retention/';
-		try {
-			$response = wp_safe_remote_get(
-				$url,
-				array(
-					'timeout'             => 10,
-					'redirection'         => 0,
-					'sslverify'           => true,
-					'reject_unsafe_urls'  => true,
-					'limit_response_size' => self::MAX_RESPONSE,
-					'cookies'             => array(),
-					'user-agent'          => 'WP HogKit/' . WPHOGKIT_VERSION,
-					'headers'             => array(
-						'Authorization' => 'Bearer ' . $profile->bearer(),
-						'Accept'        => 'application/json',
-					),
-				)
-			);
-		} catch ( \Throwable $error ) {
-			return Result::Network;
-		}
-		if ( is_wp_error( $response ) ) {
-			return Result::Network;
-		}
-		$status = (int) wp_remote_retrieve_response_code( $response );
-		if ( 200 !== $status ) {
-			return match ( true ) {
-				401 === $status => Result::Unauthorized,
-				403 === $status => Result::Forbidden,
-				404 === $status => Result::NotFound,
-				429 === $status => Result::Throttled,
-				$status >= 300 && $status < 400 => Result::Redirect,
-				$status >= 500 && $status < 600 => Result::RemoteError,
+		$response = $this->analytics_request( $profile, $url, null, 200, 10 );
+		if ( ! $response->ok ) {
+			return match ( $response->error ) {
+				'network' => Result::Network,
+				'unauthorized' => Result::Unauthorized,
+				'forbidden' => Result::Forbidden,
+				'not_found' => Result::NotFound,
+				'throttled' => Result::Throttled,
+				'redirect' => Result::Redirect,
+				'remote_error' => Result::RemoteError,
 				default => Result::Unexpected,
 			};
 		}
-		$type = wp_remote_retrieve_header( $response, 'content-type' );
-		$body = wp_remote_retrieve_body( $response );
-		if ( ! is_string( $type ) || 'application/json' !== strtolower( trim( explode( ';', $type, 2 )[0] ) ) || strlen( $body ) >= self::MAX_RESPONSE ) {
-			return Result::Unexpected;
-		}
 		// Only check the documented shape. Never expose or retain response data.
-		$data = json_decode( $body, true, 16 );
+		$data = $response->data;
 		if ( ! is_array( $data ) || ! array_key_exists( 'retention_months', $data ) || ! array_key_exists( 'retained_from', $data ) ) {
 			return Result::Unexpected;
 		}
@@ -72,36 +45,8 @@ final class Transport {
 	/** Fetch only the public browser token from the authenticated project record. */
 	public function project_token( #[\SensitiveParameter] Profile $profile ): ?string {
 		$url = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/';
-		try {
-			$response = wp_safe_remote_get(
-				$url,
-				array(
-					'timeout'             => 10,
-					'redirection'         => 0,
-					'sslverify'           => true,
-					'reject_unsafe_urls'  => true,
-					'limit_response_size' => self::MAX_RESPONSE,
-					'cookies'             => array(),
-					'user-agent'          => 'WP HogKit/' . WPHOGKIT_VERSION,
-					'headers'             => array(
-						'Authorization' => 'Bearer ' . $profile->bearer(),
-						'Accept'        => 'application/json',
-					),
-				)
-			);
-		} catch ( \Throwable $error ) {
-			return null;
-		}
-		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
-			return null;
-		}
-		$type = wp_remote_retrieve_header( $response, 'content-type' );
-		$body = wp_remote_retrieve_body( $response );
-		if ( ! is_string( $type ) || 'application/json' !== strtolower( trim( explode( ';', $type, 2 )[0] ) ) || strlen( $body ) >= self::MAX_RESPONSE ) {
-			return null;
-		}
-		$data  = json_decode( $body, true, 16 );
-		$token = is_array( $data ) ? ( $data['api_token'] ?? null ) : null;
+		$response = $this->analytics_request( $profile, $url, null, 200, 10 );
+		$token = $response->ok ? ( $response->data['api_token'] ?? null ) : null;
 		return is_string( $token ) && TrackingToken::valid( $token ) ? $token : null;
 	}
 
@@ -133,7 +78,7 @@ final class Transport {
 		}
 		$rows = $result->data['results'] ?? null;
 		$row = is_array( $rows ) && 1 === count( $rows ) ? ( $rows[0] ?? null ) : null;
-		if ( ! is_array( $row ) || 4 !== count( $row ) ) {
+		if ( ! is_array( $row ) || ! array_is_list( $row ) || 4 !== count( $row ) ) {
 			return AnalyticsResponse::failure( 'invalid_response' );
 		}
 		foreach ( $row as $count ) {
@@ -224,14 +169,80 @@ final class Transport {
 		return AnalyticsResponse::success( $data );
 	}
 
-	private function analytics_request( #[\SensitiveParameter] Profile $profile, string $url, ?string $body = null, int $expected_status = 200 ): AnalyticsResponse {
+	public function setup_advanced_web_analytics( #[\SensitiveParameter] Profile $profile, string $host, string $timezone ): AnalyticsResponse {
+		if ( ! AdvancedWebAnalyticsEndpoint::valid_host( $host ) || ! AdvancedWebAnalyticsEndpoint::valid_timezone( $timezone ) ) {
+			return AnalyticsResponse::failure( 'invalid_advanced_analytics_target' );
+		}
+		$query = AdvancedWebAnalyticsEndpoint::query( $host, $timezone );
+		$name  = AdvancedWebAnalyticsEndpoint::endpoint_name( $host, $timezone );
+		$url   = Profile::HOSTS[ $profile->region ] . '/api/projects/' . $profile->project_id . '/endpoints/';
+		$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . AdvancedWebAnalyticsEndpoint::VERSION, null, 200, 20, AdvancedWebAnalyticsEndpoint::MAX_DEFINITION_RESPONSE );
+		if ( ! $existing->ok ) {
+			if ( 'not_found' !== $existing->error ) {
+				return self::advanced_stage( $existing, 'advanced_endpoint_lookup' );
+			}
+			$body = wp_json_encode( array(
+				'name'                    => $name,
+				'description'             => 'WP HogKit: bounded, site-host-scoped aggregate Web Analytics for 1, 7, 30 and 90 complete days. No raw event export.',
+				'query'                   => array( 'kind' => 'HogQLQuery', 'query' => $query ),
+				'data_freshness_seconds'  => AdvancedWebAnalyticsEndpoint::FRESHNESS,
+				'is_materialized'         => false,
+				'is_active'               => true,
+			) );
+			if ( ! is_string( $body ) ) {
+				return AnalyticsResponse::failure( 'invalid_request' );
+			}
+			$created = $this->analytics_request( $profile, $url, $body, 201, 20, AdvancedWebAnalyticsEndpoint::MAX_DEFINITION_RESPONSE );
+			if ( ! $created->ok ) {
+				return self::advanced_stage( $created, 'advanced_endpoint_create' );
+			}
+			$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . AdvancedWebAnalyticsEndpoint::VERSION, null, 200, 20, AdvancedWebAnalyticsEndpoint::MAX_DEFINITION_RESPONSE );
+		}
+		if ( ! $existing->ok ) {
+			return self::advanced_stage( $existing, 'advanced_endpoint_lookup' );
+		}
+		$definition = $existing->data['query'] ?? null;
+		if ( ! is_array( $definition ) || 'HogQLQuery' !== ( $definition['kind'] ?? null ) || $query !== ( $definition['query'] ?? null ) ) {
+			return AnalyticsResponse::failure( 'endpoint_conflict' );
+		}
+		return $this->advanced_web_analytics_report( $profile, $host, $timezone );
+	}
+
+	public function advanced_web_analytics_report( #[\SensitiveParameter] Profile $profile, string $host, string $timezone ): AnalyticsResponse {
+		if ( ! AdvancedWebAnalyticsEndpoint::valid_host( $host ) || ! AdvancedWebAnalyticsEndpoint::valid_timezone( $timezone ) ) {
+			return AnalyticsResponse::failure( 'invalid_advanced_analytics_target' );
+		}
+		$body = wp_json_encode( array( 'limit' => AdvancedWebAnalyticsEndpoint::MAX_ROWS ) );
+		if ( ! is_string( $body ) ) {
+			return AnalyticsResponse::failure( 'invalid_request' );
+		}
+		$name = AdvancedWebAnalyticsEndpoint::endpoint_name( $host, $timezone );
+		$url  = Profile::HOSTS[ $profile->region ] . '/api/environments/' . $profile->project_id . '/endpoints/' . $name . '/run?version=' . AdvancedWebAnalyticsEndpoint::VERSION;
+		return self::advanced_stage( $this->analytics_request( $profile, $url, $body, 200, 30, AdvancedWebAnalyticsEndpoint::MAX_RESPONSE ), 'advanced_endpoint_run' );
+	}
+
+	/** Distinguish invalid requests without disclosing remote response bodies. */
+	private static function advanced_stage( AnalyticsResponse $result, string $stage ): AnalyticsResponse {
+		if ( $result->ok ) {
+			return $result;
+		}
+		if ( 400 === $result->http_status ) {
+			return AnalyticsResponse::failure( $stage . '_rejected', 400 );
+		}
+		if ( 'invalid_response' === $result->error ) {
+			return AnalyticsResponse::failure( $stage . '_invalid_response' );
+		}
+		return $result;
+	}
+
+	private function analytics_request( #[\SensitiveParameter] Profile $profile, string $url, ?string $body = null, int $expected_status = 200, int $timeout = 20, int $response_limit = self::MAX_RESPONSE ): AnalyticsResponse {
 		try {
 			$args = array(
-					'timeout'             => 20,
+					'timeout'             => $timeout,
 					'redirection'         => 0,
 					'sslverify'           => true,
 					'reject_unsafe_urls'  => true,
-					'limit_response_size' => self::MAX_RESPONSE,
+					'limit_response_size' => $response_limit,
 					'cookies'             => array(),
 					'user-agent'          => 'WP HogKit/' . WPHOGKIT_VERSION,
 					'headers'             => array(
@@ -269,7 +280,10 @@ final class Transport {
 		}
 		$type = wp_remote_retrieve_header( $response, 'content-type' );
 		$json = wp_remote_retrieve_body( $response );
-		if ( ! is_string( $type ) || 'application/json' !== strtolower( trim( explode( ';', $type, 2 )[0] ) ) || strlen( $json ) >= self::MAX_RESPONSE ) {
+		if ( strlen( $json ) >= $response_limit ) {
+			return AnalyticsResponse::failure( 'response_too_large' );
+		}
+		if ( ! is_string( $type ) || 'application/json' !== strtolower( trim( explode( ';', $type, 2 )[0] ) ) ) {
 			return AnalyticsResponse::failure( 'invalid_response' );
 		}
 		$data = json_decode( $json, true, 32 );

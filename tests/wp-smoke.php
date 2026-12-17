@@ -15,8 +15,8 @@ function hogkit_assert( $condition, $message ) {
 }
 
 hogkit_assert( is_plugin_active( 'wp-hogkit/wp-hogkit.php' ), 'Plugin not active.' );
-hogkit_assert( '0.0.5' === WPHOGKIT_VERSION, 'Wrong version.' );
-hogkit_assert( ! class_exists( 'WPHogKit\\Bootstrap\\Plugin', false ), 'Core loaded outside admin context.' );
+hogkit_assert( '0.0.19' === WPHOGKIT_VERSION && get_plugin_data( WPHOGKIT_FILE )['Version'] === WPHOGKIT_VERSION, 'Wrong version.' );
+hogkit_assert( ! wp_script_is( 'wphogkit-posthog-sdk', 'enqueued' ), 'Tracking SDK enqueued before explicit enablement.' );
 wphogkit_load_core();
 hogkit_assert( \WPHogKit\Core\Storage\Settings::is_ready(), 'Settings missing/malformed.' );
 $settings = get_option( 'wphogkit_settings' );
@@ -27,7 +27,7 @@ hogkit_assert( false === $settings['storage']['history_enabled'] && false === $s
 hogkit_assert( false === $settings['collection_enabled'] && array() === $settings['modules'], 'Collection or module unexpectedly enabled.' );
 $manager = new \WPHogKit\Core\Module\ModuleManager( \WPHogKit\Core\Module\Catalog::registry(), \WPHogKit\Core\Storage\Settings::read()->module_intent() );
 $manager->boot_admin();
-hogkit_assert( 21 === count( $manager->products() ) && 0 === $manager->enabled_count() && array() === $manager->workspaces(), 'Unexpected product catalog/runtime state.' );
+hogkit_assert( 4 === count( $manager->products() ) && 0 === $manager->enabled_count() && array() === $manager->workspaces(), 'Unexpected product catalog/runtime state.' );
 foreach ( $manager->products() as $product ) {
 	if ( 'web-analytics' === $product['id'] ) {
 		hogkit_assert( 'installed' === $product['implementation'] && 'disabled' === $product['intent'] && 'off' === $product['collection'], 'Web Analytics must remain disabled by default.' );

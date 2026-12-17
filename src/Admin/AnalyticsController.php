@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace WPHogKit\Admin;
 
 use WPHogKit\Analytics\AnalyticsService;
+use WPHogKit\Analytics\AdvancedAnalyticsReport;
 use WPHogKit\Analytics\LiveReport;
 use WPHogKit\Core\Connection\Connection;
 use WPHogKit\Core\Security\PermissionPolicy;
@@ -41,6 +42,31 @@ final class AnalyticsController {
 			wp_send_json_error( array( 'code' => 'settings_unavailable' ), 503 );
 		}
 		$operation = isset( $_POST['operation'] ) && is_string( $_POST['operation'] ) ? sanitize_text_field( wp_unslash( $_POST['operation'] ) ) : 'report';
+		if ( in_array( $operation, array( 'advanced_enable', 'advanced_disable', 'advanced_report' ), true ) ) {
+			$advanced = new AdvancedAnalyticsReport( new Connection() );
+			$result = match ( $operation ) {
+				'advanced_enable' => $advanced->enable( Settings::read()->cache_bytes ),
+				'advanced_disable' => $advanced->disable(),
+				default => $advanced->report( Settings::read()->cache_bytes ),
+			};
+			if ( ! $result->ok ) {
+				$status = match ( $result->error ) {
+					'forbidden' => 403,
+					'unauthorized' => 401,
+					'throttled' => 429,
+					'endpoint_conflict', 'advanced_disabled', 'not_connected' => 409,
+					'invalid_site_host', 'invalid_advanced_analytics_target', 'invalid_project_timezone' => 400,
+					'settings_unavailable' => 503,
+					default => 502,
+				};
+				$error = array( 'code' => $result->error );
+				if ( isset( $result->http_status ) && $result->http_status > 0 ) {
+					$error['http_status'] = $result->http_status;
+				}
+				wp_send_json_error( $error, $status );
+			}
+			wp_send_json_success( $result->data );
+		}
 		if ( 'verify' === $operation ) {
 			$result = ( new Connection() )->verify_pageviews();
 			if ( ! $result->ok ) {
@@ -51,7 +77,7 @@ final class AnalyticsController {
 		if ( in_array( $operation, array( 'live', 'live_enable', 'live_disable' ), true ) ) {
 			$live = new LiveReport();
 			$result = match ( $operation ) {
-				'live_enable' => $live->enable(),
+				'live_enable' => $live->enable( Settings::read()->cache_bytes ),
 				'live_disable' => $live->disable(),
 				default => $live->report( Settings::read()->cache_bytes ),
 			};

@@ -8,7 +8,8 @@ declare(strict_types=1);
 
 require_once dirname( __DIR__ ) . '/src/Bootstrap/Autoloader.php';
 \WPHogKit\Bootstrap\Autoloader::register();
-define( 'WPHOGKIT_VERSION', '0.0.5' );
+define( 'WPHOGKIT_VERSION', '0.0.19' );
+define( 'WPHOGKIT_FILE', dirname( __DIR__ ) . '/wp-hogkit.php' );
 
 use WPHogKit\Admin\DashboardConfig;
 use WPHogKit\Admin\Navigation;
@@ -50,10 +51,15 @@ function get_current_blog_id(): int { return 1; }
 function get_user_meta( int $id, string $key, bool $single ): mixed { global $users; return $users[ $id ][ $key ] ?? ''; }
 function update_user_meta( int $id, string $key, mixed $value ): int|false { global $users, $fail_write; if ( $fail_write ) { return false; } $users[ $id ][ $key ] = $value; return 1; }
 function __( string $label, string $domain ): string { return $label; }
-function add_query_arg( array $args, string $url ): string { return $url . '?' . http_build_query( $args ); }
+function add_query_arg( array|string $args, string $value, ?string $url = null ): string {
+	return is_array( $args ) ? $value . '?' . http_build_query( $args ) : $url . '?' . http_build_query( array( $args => $value ) );
+}
+function plugins_url( string $path, string $plugin ): string { return 'https://test.invalid/wp-content/plugins/wp-hogkit/' . $path; }
 function admin_url( string $path ): string { return 'https://test.invalid/wp-admin/' . $path; }
 function esc_url_raw( string $url ): string { return $url; }
 function is_ssl(): bool { return true; }
+function home_url(): string { return 'https://fixture.invalid'; }
+function wp_parse_url( string $url, int $component ): mixed { return parse_url( $url, $component ); }
 function wp_create_nonce( string $action ): string { return 'fixture-' . $action; }
 
 function check( bool $condition, string $label ): void {
@@ -151,13 +157,18 @@ rejects( fn() => DashboardConfig::build( $settings, 'settings' ), 'dashboard_not
 $allowed = array( 'manage_options', Identifiers::VIEW_DASHBOARD );
 $config = DashboardConfig::build( $settings, 'settings' );
 check( 'overview' === $config['view'] && ! isset( $config['storage'] ) && ! isset( $config['links']['settings'] ) && ! isset( $config['links']['diagnostics'] ), 'View-only payload does not leak settings' );
-check( isset( $config['appearanceAction']['nonce'] ) && 21 === count( $config['products'] ), 'Own preference and safe catalog available' );
+check( isset( $config['appearanceAction']['nonce'] ) && 4 === count( $config['products'] ), 'Own preference and safe catalog available' );
 $allowed[] = Identifiers::VIEW_DIAGNOSTICS;
 check( 'diagnostics' === Navigation::resolve( 'diagnostics' ) && 'overview' === Navigation::resolve( 'settings' ), 'Independent diagnostics grant' );
 $allowed[] = Identifiers::MANAGE_SETTINGS;
 $config = DashboardConfig::build( $settings, 'settings' );
 check( in_array( 'analytics', Navigation::views(), true ), 'Manager receives analytics navigation' );
 check( 3000000 === $config['storage']['cache_bytes'] && isset( $config['links']['settings'] ), 'Authorized settings shows saved limit' );
-check( ! isset( DashboardConfig::build( $settings, 'overview' )['storage'] ), 'Even manager receives storage only on settings screen' );
+$overview = DashboardConfig::build( $settings, 'overview' );
+check( ! isset( $overview['storage'] ), 'Even manager receives storage only on settings screen' );
+check( 'https://test.invalid/wp-content/plugins/wp-hogkit/assets/admin/world-countries.json?ver=0.0.19' === $overview['analytics']['worldMapUrl'], 'Versioned local world map URL' );
 check( ! Preferences::save_appearance( 12, 'invalid' ) && Preferences::save_appearance( 12, 'light' ) && 'light' === Preferences::appearance( 12 ), 'Preference validation and persistence' );
+check( Preferences::remember( 12, 'analytics' ) && Preferences::save_dashboard( 12, 'overview', array( 'web-analytics:traffic' ) ), 'Dashboard preferences saved' );
+check( 'light' === Preferences::appearance( 12 ) && 'analytics' === Preferences::dashboard( 12 )['last'], 'Independent preference fields retained' );
+check( ! Preferences::save_dashboard( 12, 'auto', array( array() ) ) && ! Preferences::save_dashboard( 12, 'auto', array( 'invalid' ) ), 'Invalid widget IDs rejected' );
 echo "PASS: settings validation, no destructive defaults, known schema upgrade, failure handling, scoped permissions and safe payload.\n";

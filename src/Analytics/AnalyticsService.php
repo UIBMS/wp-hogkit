@@ -62,10 +62,10 @@ final class AnalyticsService {
 			$previous_value = $data[ $field ]['previous'] ?? null;
 			$current        = self::metric_value( $current_value, $kind );
 			$previous       = null === $previous_value ? null : self::metric_value( $previous_value, $kind );
-			if ( null === $current && 'ratio' === $kind && 0 === ( $metrics['sessions'] ?? null ) ) {
+			if ( null === $current_value && 'ratio' === $kind && 0 === ( $metrics['sessions'] ?? null ) ) {
 				$current = '—';
 			}
-			if ( null === $previous && 'ratio' === $kind && 0 === ( $comparison['sessions']['previous'] ?? null ) ) {
+			if ( null === $previous_value && 'ratio' === $kind && 0 === ( $comparison['sessions']['previous'] ?? null ) ) {
 				$previous = '—';
 			}
 			if ( null === $current || ( null !== $previous_value && null === $previous ) ) {
@@ -133,7 +133,7 @@ final class AnalyticsService {
 			return null;
 		}
 		$number = (float) $value;
-		if ( ! is_finite( $number ) || $number < 0 || $number > PHP_INT_MAX ) {
+		if ( ! is_finite( $number ) || $number < 0 || $number > 9007199254740991 ) {
 			return null;
 		}
 		if ( 'count' === $kind ) {

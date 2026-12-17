@@ -12,10 +12,9 @@ namespace WPHogKit\Admin;
 
 use WPHogKit\Core\Connection\Connection;
 use WPHogKit\Analytics\TrackingPreferences;
+use WPHogKit\Analytics\AdvancedAnalyticsReport;
 use WPHogKit\Analytics\LiveReport;
-use WPHogKit\Core\Storage\ModuleSettings;
 use WPHogKit\Core\Module\Catalog;
-use WPHogKit\Core\Module\ModuleManager;
 use WPHogKit\Core\Security\PermissionPolicy;
 use WPHogKit\Core\Storage\Preferences;
 use WPHogKit\Core\Storage\SettingsSnapshot;
@@ -27,18 +26,13 @@ final class DashboardConfig {
 			throw new \RuntimeException( 'dashboard_not_authorized' );
 		}
 		
-		$connection = new Connection();
-		try {
-			$intent                  = ModuleSettings::read();
-			$module_settings_available = true;
-		} catch ( \Throwable $error ) {
-			$intent                    = array();
-			$module_settings_available = false;
-		}
-		$connection_state = $connection->summary()['state'] ?? 'unconfigured';
-		$connected        = 'saved' === $connection_state;
-		$manager    = new ModuleManager( Catalog::registry(), $intent, $connected ? array( 'web-analytics' ) : array() );
-		$manager->boot_admin();
+		// Read the vault once. Detailed metadata is used only in authorized views.
+		$details = ( new Connection() )->summary( PermissionPolicy::can_manage_settings() );
+		$connection_state = $details['state'];
+		$state = DashboardState::build( $connection_state );
+		$manager = $state['manager'];
+		$intent = $state['intent'];
+		$module_settings_available = $state['available'];
 		$prefs = Preferences::dashboard( get_current_user_id() );
 		$view = '' === $requested_view ? DashboardState::landing( $manager, $connection_state, $prefs ) : Navigation::resolve( $requested_view );
 		$active = DashboardState::workspaces( $manager );
@@ -68,12 +62,13 @@ final class DashboardConfig {
 			);
 		}
 		if ( in_array( $view, array( 'analytics', 'overview' ), true ) && PermissionPolicy::can_manage_settings() ) {
-			$details = $connection->summary( true );
 			$config['analytics'] = array(
 				'trackingReady' => $details['trackingReady'] ?? false,
 				'liveEnabled' => LiveReport::enabled( $details ),
+				'advancedEnabled' => AdvancedAnalyticsReport::enabled( $details ),
 				'region' => $details['region'] ?? null,
 				'projectId' => $details['projectId'] ?? null,
+				'worldMapUrl' => add_query_arg( 'ver', WPHOGKIT_VERSION, plugins_url( 'assets/admin/world-countries.json', WPHOGKIT_FILE ) ),
 				'enabled'                => isset( $intent['web-analytics'] ),
 				'moduleSettingsAvailable' => $module_settings_available,
 				'connectionState'        => $connection_state,
@@ -94,7 +89,7 @@ final class DashboardConfig {
 		if ( 'settings' === $view && PermissionPolicy::can_manage_settings() ) {
 			$config['dashboardPreferences'] = array( 'landing' => $prefs['landing'], 'url' => admin_url( 'admin-post.php' ), 'nonce' => wp_create_nonce( DashboardPreferencesController::ACTION ) );
 			$config['storage']          = $settings->storage();
-			$config['connection']       = $connection->summary( true );
+			$config['connection']       = $details;
 			$config['tracking']         = array(
 				'enabled' => isset( $intent['web-analytics'] ),
 				'ready'   => ( $config['connection']['trackingReady'] ?? false ),
@@ -115,11 +110,11 @@ final class DashboardConfig {
 				// Unknown option format: don't offer a destructive replacement.
 			}
 		} elseif ( ( 'overview' === $view && PermissionPolicy::can_manage_settings() ) || ( 'diagnostics' === $view && PermissionPolicy::can_view_diagnostics() ) ) {
-			$config['connection'] = $connection->summary();
+			$config['connection'] = array( 'state' => $connection_state );
 			if ( 'overview' === $view && PermissionPolicy::can_manage_settings() ) {
 				$config['tracking'] = array(
 					'enabled' => isset( $intent['web-analytics'] ),
-					'ready'   => ( $connection->summary( true )['trackingReady'] ?? false ),
+					'ready'   => $details['trackingReady'] ?? false,
 				);
 			}
 		}

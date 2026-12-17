@@ -47,6 +47,14 @@ if ( is_array( $wphogkit_live ) && 4 === count( $wphogkit_live ) && 1 === ( $wph
 	is_string( $wphogkit_live['host'] ?? null ) && 1 === preg_match( '/\A[a-z0-9.-]{1,253}\z/D', $wphogkit_live['host'] ) ) {
 	delete_option( Identifiers::LIVE_REPORT_OPTION );
 }
+$wphogkit_advanced = get_option( Identifiers::ADVANCED_ANALYTICS_OPTION, null );
+if ( is_array( $wphogkit_advanced ) && 5 === count( $wphogkit_advanced ) && in_array( $wphogkit_advanced['version'] ?? null, array( 1, 2, 3 ), true ) &&
+	in_array( $wphogkit_advanced['region'] ?? null, array( 'eu', 'us' ), true ) &&
+	is_string( $wphogkit_advanced['project_id'] ?? null ) && 1 === preg_match( '/\A[1-9][0-9]{0,15}\z/D', $wphogkit_advanced['project_id'] ) &&
+	is_string( $wphogkit_advanced['host'] ?? null ) && 1 === preg_match( '/\A[a-z0-9.-]{1,253}\z/D', $wphogkit_advanced['host'] ) &&
+	is_string( $wphogkit_advanced['timezone'] ?? null ) && 1 === preg_match( '/\A[A-Za-z_+-]+(?:\/[A-Za-z0-9_+-]+)*\z/D', $wphogkit_advanced['timezone'] ) ) {
+	delete_option( Identifiers::ADVANCED_ANALYTICS_OPTION );
+}
 delete_option( Identifiers::SETTINGS_OPTION );
 delete_option( Identifiers::SCHEMA_OPTION );
 $wphogkit_modules = get_option( Identifiers::MODULES_OPTION, null );

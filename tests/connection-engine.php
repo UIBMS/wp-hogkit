@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once dirname( __DIR__ ) . '/src/Bootstrap/Autoloader.php';
 \WPHogKit\Bootstrap\Autoloader::register();
-define( 'WPHOGKIT_VERSION', '0.0.5' );
+define( 'WPHOGKIT_VERSION', '0.0.13' );
 
 use WPHogKit\Core\Connection\Connection;
 use WPHogKit\Core\Connection\Profile;
@@ -28,7 +28,7 @@ function update_option( string $name, mixed $data, bool $autoload = false ): boo
 	$options[$name] = $data; $writes[] = array( $name, $autoload ); return true;
 }
 function delete_option( string $name ): bool { global $options, $writes, $fail_write; if ( $fail_write ) { return false; } unset( $options[$name] ); $writes[] = array( $name, 'delete' ); return true; }
-function wp_safe_remote_get( string $url, array $args ): mixed { global $calls, $response; $calls[] = array( $url, $args ); return $response; }
+function wp_safe_remote_get( string $url, array $args ): mixed { global $calls, $response; $calls[] = array( $url, $args ); return str_ends_with( $url, '/events_retention/' ) ? $response : reply( 200, '{"api_token":"phc_fixture_public_token_0123456789"}' ); }
 function is_wp_error( mixed $value ): bool { return $value instanceof WP_Error; }
 function wp_remote_retrieve_response_code( array $response ): int { return $response['status']; }
 function wp_remote_retrieve_header( array $response, string $key ): string { return $response['type']; }
@@ -72,12 +72,12 @@ $response = reply(401, $key);
 check( Result::Unauthorized === $connection->connect($profile) && array() === $writes, 'Failed first verification not persisted' );
 $response = reply();
 check( Result::Saved === $connection->connect($profile), 'Verified connect saved' );
-check( array( array($option,false) ) === $writes && !str_contains(serialize($options),$key), 'One nonautoload encrypted option' );
+check( array( array($option,false), array(Identifiers::TRACKING_OPTION,false) ) === $writes && !str_contains(serialize($options),$key), 'Nonautoload encrypted connection and public token options' );
 $stored=$options[$option];
 check( array('state'=>'saved') === $connection->summary(), 'Least-privilege summary' );
 $summary=$connection->summary(true);
 check( 'eu' === $summary['region'] && '12345' === $summary['projectId'] && !str_contains(json_encode($summary),$key) && !isset($summary['ciphertext']), 'Safe detailed summary' );
-[$url,$args]=$calls[count($calls)-1];
+[$url,$args]=$calls[count($calls)-2];
 check( 'https://eu.posthog.com/api/projects/12345/events_retention/' === $url, 'Fixed cloud endpoint' );
 check( true===$args['sslverify'] && true===$args['reject_unsafe_urls'] && 0===$args['redirection'] && 10===$args['timeout'] && Transport::MAX_RESPONSE===$args['limit_response_size'] && array()===$args['cookies'], 'Bounded transport, TLS and redirect controls' );
 check( 'Bearer '.$key===$args['headers']['Authorization'] && 'application/json'===$args['headers']['Accept'], 'Secret used only in bearer header' );
@@ -89,7 +89,7 @@ foreach(array(reply(200,'<html>ok</html>','text/html'),reply(200,'{}'),reply(200
 }
 $response=reply(403,$key);check(Result::Forbidden===$connection->connect(new Profile('us','1234',$key)) && $options[$option]===$stored,'Failed replacement retains old record');
 $response=reply();$fail_write=true;check(Result::StorageFailed===$connection->connect(new Profile('us','1234',$key)) && $options[$option]===$stored,'Failed storage update retains record');$fail_write=false;
-check(Result::Verified===$connection->test()&&$options[$option]===$stored,'Successful retest is read-only');
+check(Result::Verified===$connection->test()&&$options[$option]===$stored,'Successful retest preserves the private record');
 $wrong=$stored;$wrong['region']='us';$options[$option]=$wrong;
 check('locked'===$connection->summary(true)['state'] && Result::Locked===$connection->test(),'Tamper blocks test');
 check(Result::Removed===$connection->disconnect()&&!isset($options[$option]),'Known corrupted record can be removed');
@@ -97,6 +97,6 @@ $options[$option]=array('version'=>99,'data'=>'preserve');$before=count($calls);
 check(Result::Locked===$connection->connect($profile)&&Result::Locked===$connection->disconnect()&&count($calls)===$before,'Unknown version preserved and no network');
 unset($options[$option]);
 check(Result::Saved===$connection->connect(new Profile('us','1234',$key)),'Verified US connection');
-check('https://us.posthog.com/api/projects/1234/events_retention/'===$calls[count($calls)-1][0],'US region routed');
+check('https://us.posthog.com/api/projects/1234/events_retention/'===$calls[count($calls)-2][0],'US region routed');
 check(Result::Removed===$connection->disconnect() && Result::Removed===$connection->disconnect(),'Disconnect idempotent and local');
 echo "PASS: exact targets, encrypted storage, tamper rejection, read-only bounded transport, failure mappings, safe summaries, verify-before-save, retest and removal.\n";

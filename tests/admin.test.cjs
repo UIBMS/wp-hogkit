@@ -6,7 +6,7 @@ const test = require('node:test');
 const source = fs.readFileSync(path.join(__dirname, '../assets/admin/admin.js'), 'utf8');
 const links = Object.fromEntries(['overview','analytics','products','settings','diagnostics'].map(v=>[v, '/wp-admin/admin.php?page=wp-hogkit&view='+v]));
 const webAnalytics = {id:'web-analytics',name:'Web Analytics',description:'Website traffic and audience reports',group:'analytics',implementation:'installed',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'disabled'};
-const plannedProduct = {id:'product-analytics',name:'Product Analytics',description:'Events, funnels and retention',group:'analytics',implementation:'planned',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'planned'};
+const plannedProduct = {id:'heatmaps',name:'Heatmaps',description:'Page interactions and scroll depth',group:'analytics',implementation:'planned',intent:'disabled',configuration:'incomplete',remote:'unknown',collection:'off',reporting:'unconfigured',adminRuntime:'inactive',reason:'planned'};
 const config = {productGroups:{analytics:'Analytics'},products:[webAnalytics,plannedProduct],enabledCount:0,contract:1,version:'0.0.5',moduleSettingsAvailable:true,connection:{state:'unconfigured',vaultAvailable:true,canRemove:false,canReplace:true},connectionAction:{url:'/wp-admin/admin-post.php',nonce:'connect-fixture',secure:true},moduleAction:{url:'/wp-admin/admin-post.php',nonce:'module-fixture'},view:'overview',appearance:'auto',links,appearanceAction:{url:'/wp-admin/admin-post.php',nonce:'fixture'},storage:{cache_bytes:2000000,diagnostics_bytes:1000000,history_bytes:50000000}};
 function mount(view, patch={}, raw=undefined) {
 	let tree;
@@ -19,8 +19,8 @@ function mount(view, patch={}, raw=undefined) {
 	};
 	const wp={element,i18n:{__:s=>s}};
 	const sandbox={document:{getElementById:()=>node},window:{wp,location:{href:'https://test.invalid/wp-admin/admin.php',origin:'https://test.invalid'}},wp,URL};
-	vm.runInNewContext(source,sandbox);
-	return {tree,node};
+	vm.runInNewContext(source.replace(/\}\(\)\);\s*$/, "window.testHelpers = { formatMetricValue, validDigest, requestAnalytics, validWorldMap, countrySeries, mapSaturation, WorldMapSVG }; }());"),sandbox);
+	return {tree,node,helpers:sandbox.window.testHelpers,window:sandbox.window};
 }
 function walk(tree, fn) {
 	if (!tree || typeof tree !== 'object') return;
@@ -30,29 +30,28 @@ function walk(tree, fn) {
 function stringify(tree) {return JSON.stringify(tree);}
 test('overview is inactive and honest',()=>{
 	const {tree}=mount('overview');
-	assert.match(stringify(tree),/Not configured/);
+	assert.match(stringify(tree),/No active product widgets/);
 	assert.match(stringify(tree),/No enabled products/);
-	assert.match(stringify(tree),/Inactive/);
 	assert.doesNotMatch(stringify(tree),/Demo connected/);
 });
 test('Product Center distinguishes the first installed product from planned products',()=>{
 	const {tree}=mount('products');
 	assert.match(stringify(tree),/Web Analytics/);
 	assert.match(stringify(tree),/Disabled/);
-	assert.match(stringify(tree),/Product Analytics/);
+	assert.match(stringify(tree),/Heatmaps/);
 	assert.match(stringify(tree),/Planned/);
-	let forms=0;walk(tree,n=>{if(n.type==='form')forms++;});assert.equal(forms,1);
+	let forms=0;walk(tree,n=>{if(n.type==='form'&&n.children.some(child=>child?.props?.name==='module_id'))forms++;});assert.equal(forms,1);
 	let checkbox=0;walk(tree,n=>{if(n.type==='input'&&n.props.type==='checkbox')checkbox++;});assert.equal(checkbox,0);
 });
 test('settings expose approved limits, not operational storage controls',()=>{
 	const s=stringify(mount('settings').tree);
 	assert.match(s,/2 MB/);assert.match(s,/1 MB/);assert.match(s,/50 MB/);
-	assert.match(s,/Storage controls and tables are not implemented yet/);
+	assert.match(s,/Report caching is active/);
 	assert.match(s,/Indefinite/);assert.match(s,/Stop saving/);
 });
 test('diagnostics do not claim remote status or records',()=>{
 	const s=stringify(mount('diagnostics').tree);
-	assert.match(s,/Not loaded/);assert.match(s,/Not implemented/);
+	assert.match(s,/Excluded from admin pages/);assert.match(s,/Not implemented/);
 });
 test('appearance form has nonce, correct action and persisted selection',()=>{
 	const {tree}=mount('overview',{appearance:'dark'});
@@ -63,8 +62,8 @@ test('appearance form has nonce, correct action and persisted selection',()=>{
 });
 test('unpermitted or unknown views fall back to overview',()=>{
 	const {tree}=mount('settings',{links:{overview:links.overview,products:links.products}});
-	assert.match(stringify(tree),/Getting started/);assert.doesNotMatch(stringify(tree),/Data & Storage/);
-	assert.match(stringify(mount('__proto__').tree),/Getting started/);
+	assert.match(stringify(tree),/No active product widgets/);assert.doesNotMatch(stringify(tree),/Data & Storage/);
+	assert.match(stringify(mount('__proto__').tree),/No active product widgets/);
 });
 
 test('catalog and enabled count are sourced from server metadata',()=>{
@@ -140,12 +139,12 @@ test('connection forms submit only to local admin and never preload an API key',
 	assert.match(s,/connect-fixture/);
 });
 test('saved connection is historical verification, not live status; retest and remove use separate forms',()=>{
-	const connection={state:'saved',region:'eu',projectId:'123',verifiedAt:'2026-12-16 12:00:00',vaultAvailable:true,canReplace:true,canRemove:true,apiKey:'never-export',ciphertext:'never-export'};
+	const connection={state:'saved',region:'eu',projectId:'123',verifiedAt:'2026-12-16 12:00:00',trackingReady:true,vaultAvailable:true,canReplace:true,canRemove:true,apiKey:'never-export',ciphertext:'never-export'};
 	const s=stringify(mount('settings',{connection,connectionNotice:'verified'}).tree);
-	assert.match(s,/Saved · verified at setup/);assert.match(s,/Test saved connection/);assert.match(s,/Remove local connection/);
-	assert.match(s,/passed the read-only/);assert.doesNotMatch(s,/never-export/);
+	assert.match(s,/Saved · verified at setup/);assert.match(s,/Test & sync tracking/);assert.match(s,/Remove local connection/);
+	assert.match(s,/public tracking token synchronized/);assert.doesNotMatch(s,/never-export/);
 	const summary=stringify(mount('overview',{connection}).tree);
-	assert.match(summary,/Saved · verified at setup/);assert.doesNotMatch(summary,/2026-12-16 12:00:00|Remove local connection/);
+	assert.match(summary,/No active product widgets/);assert.doesNotMatch(summary,/2026-12-16 12:00:00|Remove local connection/);
 });
 test('invalid connection config, unsafe action and HTTP credential entry fail closed',()=>{
 	for (const connectionAction of [null,{url:'https://other.invalid/',nonce:'x',secure:true},{url:'javascript:alert(1)',nonce:'x',secure:true}]){
@@ -170,4 +169,58 @@ test('dashboard settings show onboarding and own-user preferences',()=>{
 	const patch={activeWorkspaces:{},widgets:[],dashboardPreferences:{landing:'auto',url:'/wp-admin/admin-post.php',nonce:'dashboard-fixture'}};
 	const s=stringify(mount('settings',patch).tree);
 	assert.match(s,/Getting started/);assert.match(s,/Landing page/);assert.match(s,/Automatic · last visited product/);assert.match(s,/Save dashboard preferences/);
+});
+
+
+test('metric display rejects invalid values instead of inventing zero or NaN',()=>{
+	const {helpers}=mount('overview');
+	assert.equal(helpers.formatMetricValue('bounceRate',null),'—');
+	assert.equal(helpers.formatMetricValue('bounceRate','invalid'),'—');
+	assert.equal(helpers.formatMetricValue('bounceRate',0),'0.0%');
+	assert.equal(helpers.formatMetricValue('visitors',false),'—');
+	assert.equal(helpers.formatMetricValue('visitors',0),'0');
+});
+test('digest requires valid aggregate data and safe list items',()=>{
+	const {helpers}=mount('overview');
+	const report={metrics:{visitors:0,pageviews:0,sessions:0,averageSessionDuration:'—',bounceRate:'—'},comparison:{},range:{},generatedAtUtc:'2026-12-17 01:00:00',notes:[],topPages:[],topSources:[],goals:[]};
+	assert.equal(helpers.validDigest(report),true);
+	assert.equal(helpers.validDigest({...report,metrics:{...report.metrics,visitors:'bad'}}),false);
+	assert.equal(helpers.validDigest({...report,notes:'bad'}),false);
+	assert.equal(helpers.validDigest({...report,topPages:[null]}),false);
+});
+test('shared request boundary hides raw exceptions and retains safe HTTP errors',async()=>{
+	const {helpers,window}=mount('overview');
+	window.URLSearchParams=URLSearchParams;
+	const analytics={nonce:'fixture',action:'/wp-admin/admin-ajax.php'};
+	window.fetch=async()=>{throw new Error('fixture-private');};
+	await assert.rejects(helpers.requestAnalytics(analytics,{}),/could not reach PostHog/);
+	window.fetch=async()=>({ok:true,json:async()=>{throw new Error('fixture-private');}});
+	await assert.rejects(helpers.requestAnalytics(analytics,{}),/unreadable report response/);
+	window.fetch=async()=>({ok:false,json:async()=>({success:false,data:{code:'forbidden',http_status:403}})});
+	await assert.rejects(helpers.requestAnalytics(analytics,{}),/web_analytics:read.*403/);
+});
+
+test('official PostHog vectors, ISO matching, saturation and accessible selection', () => {
+	const { helpers } = mount('overview');
+	const map = JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/admin/world-countries.json'), 'utf8'));
+	assert.equal(helpers.validWorldMap(map), true);
+	assert.equal(map.reduce((sum, country) => sum + country.paths.length, 0), 2064);
+	assert.equal(helpers.validWorldMap(map.slice(1)), false);
+	assert.equal(helpers.validWorldMap([{id:'CY', name:'Cyprus', paths:[{d:'<script>'}]}]), false);
+	const breakdown = ['CY', 'Turkey', 'Ivory Coast', 'Georgia'].map(name => ({ name, ranges: {7:{visitors:8,pageviews:20,sessions:9}} }));
+	const mapped = helpers.countrySeries(map, breakdown, 7, 'pageviews');
+	for (const id of ['CY','TR','CI','GE']) assert.equal(mapped.find(country => country.id === id).value, 20);
+	assert.equal(mapped.find(country => country.id === 'US').row, undefined);
+	assert.equal(helpers.mapSaturation(0, 100), 0.2);
+	assert.equal(helpers.mapSaturation(100, 100), 1);
+	let selected;
+	const svg = helpers.WorldMapSVG({countries:mapped, maximum:20, selected:'', onSelect:name => { selected=name; }, metricLabel:'pageviews'});
+	assert.equal(svg.props.viewBox, '0 0 2754 1200');
+	assert.equal(svg.children.length, 240);
+	const cyprus = svg.children.find(node => node.props.key === 'CY');
+	assert.match(cyprus.props['aria-label'], /Cyprus: 20 pageviews/);
+	cyprus.props.onKeyDown({key:'Enter', preventDefault(){ }});
+	assert.equal(selected, 'Cyprus');
+	cyprus.props.onClick();
+	assert.equal(selected, 'Cyprus');
 });
