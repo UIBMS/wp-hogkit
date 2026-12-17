@@ -15,7 +15,7 @@ use WPHogKit\Core\Connection\LiveEndpoint;
 use WPHogKit\Core\Storage\Identifiers;
 
 final class AdvancedAnalyticsReport {
-	private const VERSION = 1;
+	private const VERSION = 2;
 	private const DIMENSIONS = array(
 		'pages', 'channels', 'referrers', 'utm_sources', 'utm_mediums', 'utm_campaigns',
 		'entry_pages', 'exit_pages', 'countries', 'regions', 'cities', 'device_types',
@@ -43,7 +43,7 @@ final class AdvancedAnalyticsReport {
 	}
 
 	public static function recognized( mixed $value ): bool {
-		return is_array( $value ) && 5 === count( $value ) && self::VERSION === ( $value['version'] ?? null )
+		return is_array( $value ) && 5 === count( $value ) && in_array( $value['version'] ?? null, array( 1, self::VERSION ), true )
 			&& is_string( $value['region'] ?? null ) && in_array( $value['region'], array( 'eu', 'us' ), true )
 			&& is_string( $value['project_id'] ?? null ) && 1 === preg_match( '/\A[1-9][0-9]{0,15}\z/D', $value['project_id'] )
 			&& is_string( $value['host'] ?? null ) && AdvancedWebAnalyticsEndpoint::valid_host( $value['host'] )
@@ -59,7 +59,7 @@ final class AdvancedAnalyticsReport {
 	/** Avoid opening the encrypted connection again on public page requests. */
 	public static function enabled_for_project( string $region, string $project_id, string $host ): bool {
 		$stored = get_option( Identifiers::ADVANCED_ANALYTICS_OPTION, null );
-		return self::recognized( $stored )
+		return self::recognized( $stored ) && self::VERSION === $stored['version']
 			&& $stored['region'] === $region
 			&& $stored['project_id'] === $project_id
 			&& $stored['host'] === $host;
@@ -155,7 +155,7 @@ final class AdvancedAnalyticsReport {
 			'breakdowns'   => array_fill_keys( self::DIMENSIONS, array() ),
 			'webVitals'    => array_fill_keys( array( 'lcp', 'inp', 'cls', 'fcp' ), array() ),
 		);
-		if ( array() !== $rows && ( ! is_array( $columns ) || self::COLUMNS !== $columns ) ) {
+		if ( null !== $columns && self::COLUMNS !== $columns ) {
 			return null;
 		}
 		foreach ( $rows as $raw_row ) {
@@ -171,6 +171,9 @@ final class AdvancedAnalyticsReport {
 					return null;
 				}
 			} else {
+				if ( count( self::COLUMNS ) !== count( $raw_row ) || array_diff( self::COLUMNS, array_keys( $raw_row ) ) ) {
+					return null;
+				}
 				$row = $raw_row;
 			}
 			$section   = $row['section'] ?? null;
@@ -218,6 +221,7 @@ final class AdvancedAnalyticsReport {
 			}
 			return null;
 		}
+		usort( $report['dailyTrend'], static fn ( array $left, array $right ): int => strcmp( $left['date'], $right['date'] ) );
 		foreach ( $report['dailyTrend'] as $index => $item ) {
 			if ( isset( $report['dailyTrend'][ $index + 1 ] ) && $item['date'] >= $report['dailyTrend'][ $index + 1 ]['date'] ) {
 				return null;
@@ -249,7 +253,7 @@ final class AdvancedAnalyticsReport {
 			$suffix  = $days . 'd';
 			$samples = self::integer( $row[ 'samples_' . $suffix ] ?? null );
 			$value   = self::number( $row[ 'value_' . $suffix ] ?? null );
-			if ( null === $samples || null === $value || $value > 100000000 ) {
+			if ( null === $samples || ( $samples > 0 && ( null === $value || $value > 100000000 ) ) ) {
 				return null;
 			}
 			$ranges[ (string) $days ] = array( 'p75' => $samples > 0 ? $value : null, 'samples' => $samples );
@@ -258,7 +262,7 @@ final class AdvancedAnalyticsReport {
 	}
 
 	private static function cache_key( array $binding ): string {
-		return hash( 'sha256', implode( '|', array( 'web-analytics-advanced-v1', $binding['region'], $binding['project_id'], $binding['host'], $binding['timezone'] ) ) );
+		return hash( 'sha256', implode( '|', array( 'web-analytics-advanced-v2', $binding['region'], $binding['project_id'], $binding['host'], $binding['timezone'] ) ) );
 	}
 
 	private static function integer( mixed $value ): ?int {

@@ -3,7 +3,7 @@ Contributors: uibms
 Tags: analytics, posthog, dashboard
 Requires at least: 6.9
 Requires PHP: 8.3
-Stable tag: 0.0.15
+Stable tag: 0.0.16
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -28,6 +28,12 @@ Use HTTPS for WordPress administration and a dedicated PostHog personal or servi
 Install the plugin ZIP in a single-site WordPress installation with WordPress 6.9+ and PHP 8.3+. Activate and open HogKit. Multisite is not supported in this foundation. Deactivation retains local settings, encrypted connection, product intent, aggregate cache and appearance preference. Uninstall on a supported single site removes recognized HogKit records and capabilities. Historical analytics storage is not implemented.
 
 == Changelog ==
+
+= 0.0.16 =
+* Correct the detailed-report HogQL UNION and numeric type conversions; validate the full aggregate query against PostHog.
+* Surface safe Endpoint lookup, creation and execution errors; accept supported response shapes and sort daily trends.
+* Re-enable detailed reports once to use the corrected Endpoint contract; existing remote Endpoints are not overwritten or deleted.
+* Avoid presenting sums of daily unique visitors or sessions as period totals.
 
 = 0.0.15 =
 * Add optional detailed Web Analytics reports for daily trends, acquisition, page paths, geography, devices, active hours and Core Web Vitals.

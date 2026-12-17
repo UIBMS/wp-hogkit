@@ -179,7 +179,7 @@ final class Transport {
 		$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . AdvancedWebAnalyticsEndpoint::VERSION );
 		if ( ! $existing->ok ) {
 			if ( 'not_found' !== $existing->error ) {
-				return $existing;
+				return self::advanced_stage( $existing, 'advanced_endpoint_lookup_rejected' );
 			}
 			$body = wp_json_encode( array(
 				'name'                    => $name,
@@ -194,12 +194,12 @@ final class Transport {
 			}
 			$created = $this->analytics_request( $profile, $url, $body, 201 );
 			if ( ! $created->ok ) {
-				return $created;
+				return self::advanced_stage( $created, 'advanced_endpoint_create_rejected' );
 			}
 			$existing = $this->analytics_request( $profile, $url . $name . '/?version=' . AdvancedWebAnalyticsEndpoint::VERSION );
 		}
 		if ( ! $existing->ok ) {
-			return $existing;
+			return self::advanced_stage( $existing, 'advanced_endpoint_lookup_rejected' );
 		}
 		$definition = $existing->data['query'] ?? null;
 		if ( ! is_array( $definition ) || 'HogQLQuery' !== ( $definition['kind'] ?? null ) || $query !== ( $definition['query'] ?? null ) ) {
@@ -218,7 +218,12 @@ final class Transport {
 		}
 		$name = AdvancedWebAnalyticsEndpoint::endpoint_name( $host, $timezone );
 		$url  = Profile::HOSTS[ $profile->region ] . '/api/environments/' . $profile->project_id . '/endpoints/' . $name . '/run?version=' . AdvancedWebAnalyticsEndpoint::VERSION;
-		return $this->analytics_request( $profile, $url, $body, 200, 30, AdvancedWebAnalyticsEndpoint::MAX_RESPONSE );
+		return self::advanced_stage( $this->analytics_request( $profile, $url, $body, 200, 30, AdvancedWebAnalyticsEndpoint::MAX_RESPONSE ), 'advanced_endpoint_run_rejected' );
+	}
+
+	/** Distinguish invalid requests without disclosing remote response bodies. */
+	private static function advanced_stage( AnalyticsResponse $result, string $code ): AnalyticsResponse {
+		return ! $result->ok && 400 === $result->http_status ? AnalyticsResponse::failure( $code, 400 ) : $result;
 	}
 
 	private function analytics_request( #[\SensitiveParameter] Profile $profile, string $url, ?string $body = null, int $expected_status = 200, int $timeout = 20, int $response_limit = self::MAX_RESPONSE ): AnalyticsResponse {

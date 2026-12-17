@@ -5,7 +5,7 @@ The product is an independent, modular PostHog toolkit for WordPress sites, not 
 | Batch | Scope | Exit criteria |
 | --- | --- | --- |
 | HK-03.0 | Core audit and cleanup | Shared transport and dashboard state, safe report parsing, privacy boundaries, consistent status, focused local checks. |
-| HK-03.1 | Expanded Web Analytics (v0.0.15) | Optional saved Endpoint provides daily trends, acquisition/UTMs, top and entry/exit pages, outbound destinations, geography, devices, active hours and Web Vitals. Host-scoped aggregate responses only; validate against live PostHog data before closing the batch. |
+| HK-03.1 | Expanded Web Analytics (v0.0.15–0.0.16) | Optional saved Endpoint provides daily trends, acquisition/UTMs, top and entry/exit pages, outbound destinations, geography, devices, active hours and Web Vitals. Host-scoped aggregate responses only; Corrected aggregate SQL validated against live PostHog; verify saved Endpoint setup and WordPress UI before closing the batch. |
 | HK-03.2 | Live Analytics verification | Validate endpoint permissions and result shapes, test empty/filtered traffic and time zones, compare representative counts with PostHog, and confirm Web Vitals settings/consent on a staging site. |
 | HK-03.3 | Analytics refinement | Use live findings to decide whether to add a geographic map, deeper path analysis or additional comparisons; only add dimensions backed by a supported PostHog data contract. |
 | HK-04.0 | Heatmaps | Site page selection, collection controls and supported native PostHog visualization/deep links; validate the API and privacy contract before building an embedded viewer. |

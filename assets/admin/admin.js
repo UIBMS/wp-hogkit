@@ -576,6 +576,9 @@
 		const [verifying, setVerifying] = useState(false);
 		const [verifyError, setVerifyError] = useState('');
 		const advancedErrors = {
+			advanced_endpoint_lookup_rejected: __('PostHog rejected the detailed report Endpoint lookup. Check the project and Endpoint API access.', 'wp-hogkit'),
+			advanced_endpoint_create_rejected: __('PostHog rejected the detailed report Endpoint definition. Standard analytics is unaffected. Review the Endpoint setup.', 'wp-hogkit'),
+			advanced_endpoint_run_rejected: __('PostHog rejected the detailed report query execution. Standard analytics is unaffected.', 'wp-hogkit'),
 			forbidden: __('Detailed reports require endpoint:read and endpoint:write the first time HogKit sets them up. Add both scopes to the saved PostHog API key, then replace it in Settings. Standard reports still work without these scopes.', 'wp-hogkit'),
 			endpoint_conflict: __('A HogKit-named PostHog Endpoint already exists with a different query. HogKit will not overwrite it. Review or remove that Endpoint in PostHog, then enable detailed reports again.', 'wp-hogkit'),
 			not_found: __('The saved HogKit Endpoint is missing. Disable and enable detailed reports to recreate it.', 'wp-hogkit'),
@@ -727,7 +730,7 @@
 						h('option', { value: 'visitors' }, __('Unique visitors', 'wp-hogkit')),
 						h('option', { value: 'sessions' }, __('Sessions', 'wp-hogkit'))
 					),
-					h('span', { className: 'hk-muted' }, trendName + ': ' + selectedTrend.reduce((sum, item) => sum + item[trendMetric], 0).toLocaleString())
+					trendMetric === 'pageviews' ? h('span', { className: 'hk-muted' }, trendName + ': ' + selectedTrend.reduce((sum, item) => sum + item[trendMetric], 0).toLocaleString()) : null
 				),
 				h('div', { className: 'hk-trend-chart', role: 'img', 'aria-label': trendName + ' by day' }, selectedTrend.map(item => h('span', {
 					key: item.date,
@@ -738,7 +741,7 @@
 				h('div', { className: 'hk-chart-caption' }, h('span', null, selectedTrend[0].date), h('span', null, selectedTrend[selectedTrend.length - 1].date))
 			)
 			: advancedLoading ? h('p', { className: 'hk-muted', role: 'status' }, __('Loading detailed traffic…', 'wp-hogkit'))
-				: h('p', { className: 'hk-muted' }, __('Enable detailed reports to load daily trends and breakdowns.', 'wp-hogkit')));
+				: h('p', { className: 'hk-muted' }, advancedReport ? __('No daily traffic data is available in the selected period.', 'wp-hogkit') : advancedEnabled ? __('Detailed traffic is unavailable.', 'wp-hogkit') : __('Enable detailed reports to load daily trends and breakdowns.', 'wp-hogkit')));
 		const activeHourData = new Map((advancedReport?.activeHours || []).map(item => [item.weekday + ':' + item.hour, item.ranges?.[days]?.pageviews || 0]));
 		const activeHourMaximum = Math.max(1, ...activeHourData.values());
 		const heatmap = h('div', { className: 'hk-heatmap-scroll' }, h('div', { className: 'hk-heatmap' }, dayNames.map((day, dayIndex) => h('div', { className: 'hk-heatmap-row', key: day },

@@ -50,7 +50,7 @@ final class AnalyticsController {
 				default => $advanced->report( Settings::read()->cache_bytes ),
 			};
 			if ( ! $result->ok ) {
-				$status = match ( $result->code ) {
+				$status = match ( $result->error ) {
 					'forbidden' => 403,
 					'unauthorized' => 401,
 					'throttled' => 429,
@@ -59,7 +59,7 @@ final class AnalyticsController {
 					'settings_unavailable' => 503,
 					default => 502,
 				};
-				$error = array( 'code' => $result->code );
+				$error = array( 'code' => $result->error );
 				if ( isset( $result->http_status ) && $result->http_status > 0 ) {
 					$error['http_status'] = $result->http_status;
 				}

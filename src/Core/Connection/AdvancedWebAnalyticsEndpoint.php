@@ -32,7 +32,7 @@ final class AdvancedWebAnalyticsEndpoint {
 	}
 
 	public static function endpoint_name( string $host, string $timezone ): string {
-		return 'wp_hogkit_analytics_' . substr( hash( 'sha256', $host . '|' . $timezone ), 0, 24 );
+		return 'wp_hogkit_analytics_' . substr( hash( 'sha256', $host . '|' . $timezone . '|query-v2' ), 0, 24 );
 	}
 
 	/** The query uses a fixed whitelist of dimensions and only complete days. */
@@ -74,8 +74,8 @@ final class AdvancedWebAnalyticsEndpoint {
 			$parts[] = self::vitals_query( $host, $timezone, $metric, $property );
 		}
 
-		return implode( "\nUNION ALL\n", array_map( static fn ( string $part ): string => '(' . $part . ')', $parts ) )
-			. "\nLIMIT " . self::MAX_ROWS;
+		return "SELECT * FROM (\n" . implode( "\nUNION ALL\n", array_map( static fn ( string $part ): string => 'SELECT * FROM (' . $part . ')', $parts ) )
+			. "\n) LIMIT " . self::MAX_ROWS;
 	}
 
 	private static function window( int $days, string $timezone ): string {
@@ -94,7 +94,7 @@ final class AdvancedWebAnalyticsEndpoint {
 			$suffix    = $days . 'd';
 			$columns[] = "toInt64(uniqIf(person_id, {$condition})) AS visitors_{$suffix}";
 			$columns[] = "toInt64(countIf({$condition})) AS pageviews_{$suffix}";
-			$columns[] = "toInt64(uniqIf(session.session_id, {$condition} AND notEmpty(session.session_id))) AS sessions_{$suffix}";
+			$columns[] = "toInt64(uniqIf(session.session_id, {$condition} AND notEmpty(toString(session.session_id)))) AS sessions_{$suffix}";
 		}
 		return $columns;
 	}
@@ -102,7 +102,7 @@ final class AdvancedWebAnalyticsEndpoint {
 	/** @return list<string> */
 	private static function trend_query( string $host, string $timezone ): string {
 		$window = self::site_window( $host, $timezone );
-		return "SELECT 'trend' AS section, 'daily' AS dimension, toString(toDate(toTimeZone(timestamp, '{$timezone}'))) AS label, toInt64(0) AS weekday, toInt64(0) AS hour, toInt64(uniq(person_id)) AS visitors, toInt64(count()) AS pageviews, toInt64(uniq(session.session_id)) AS sessions, "
+		return "SELECT 'trend' AS section, 'daily' AS dimension, toString(toDate(toTimeZone(timestamp, '{$timezone}'))) AS label, toInt64(0) AS weekday, toInt64(0) AS hour, toInt64(uniq(person_id)) AS visitors, toInt64(count()) AS pageviews, toInt64(uniqIf(session.session_id, notEmpty(toString(session.session_id)))) AS sessions, "
 			. implode( ', ', array_merge( self::zero_range_metrics(), self::zero_values() ) )
 			. " FROM events WHERE event = '\$pageview' AND {$window} GROUP BY label ORDER BY label ASC LIMIT 90";
 	}
@@ -134,7 +134,7 @@ final class AdvancedWebAnalyticsEndpoint {
 		$label   = "if(empty(toString({$expression})), 'Unknown', toString({$expression}))";
 		$metrics = self::metric_columns( $timezone );
 		$zeros   = array_merge( self::zero_totals(), $metrics, self::zero_values() );
-		$rank    = 'greatest(visitors_1d, toFloat64(visitors_7d) / 7, toFloat64(visitors_30d) / 30, toFloat64(visitors_90d) / 90)';
+		$rank    = 'greatest(toFloat64(visitors_1d), toFloat64(visitors_7d) / 7, toFloat64(visitors_30d) / 30, toFloat64(visitors_90d) / 90)';
 		return "SELECT 'breakdown' AS section, '{$dimension}' AS dimension, {$label} AS label, toInt64(0) AS weekday, toInt64(0) AS hour, "
 			. implode( ', ', $zeros )
 			. " FROM events WHERE {$event_filter} AND {$window} GROUP BY label ORDER BY {$rank} DESC, label ASC LIMIT 20";
