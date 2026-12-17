@@ -194,8 +194,6 @@
 @media (max-width:480px) {
 	#wphogkit-root .hk-header-main { gap:8px; }
 	#wphogkit-root .hk-panel { padding:12px; }
-	#wphogkit-root .hk-heatmap-actions { align-items:stretch; }
-	#wphogkit-root .hk-heatmap-actions .hk-primary { width:100%; }
 	#wphogkit-root .hk-heatmap-actions a { display:flex; align-items:center; min-height:44px; }
 }
 /* Heatmaps: report filters and personal settings. */
